@@ -290,7 +290,15 @@ void	ConfigParser::tokenize(){
 	size_t		a = 0;
 
 	while (a < _content.size()){
-		if (std::isspace(static_cast<unsigned char>(_content[a]))){
+		if (_content[a] == '#'){
+			if (!token.empty()){
+				_tokens.push_back(token);
+				token.clear();
+			}
+			while (a < _content.size() && _content[a] != '\n')
+				a++;
+		}
+		else if (std::isspace(static_cast<unsigned char>(_content[a]))){
 			if (!token.empty()){
 				_tokens.push_back(token);
 				token.clear();
@@ -321,14 +329,21 @@ void ConfigParser::expect(const std::string& token){
 
 void	ConfigParser::parseLocation(ServerConfig& server){
 	LocationConfig	location;
+	std::set<std::string> seen;
 	expect("location");
 	if (!hasMoreTokens())
 		throw std::runtime_error("Expected location paath");
 	location.setPath(currentToken());
 	advance();
 	expect("{");
-	while (hasMoreTokens() && currentToken() != "}")
+	while (hasMoreTokens() && currentToken() != "}"){
+		if (currentToken() != "cgi_ext"){
+			if (seen.find(currentToken()) != seen.end())
+				throw std::runtime_error("Duplicate location directive: " + currentToken());
+			seen.insert(currentToken());
+		}
 		parseLocationDirective(location);
+	}
 	if (!hasMoreTokens())
 		throw std::runtime_error("Unclosed location block");
 	expect("}");
@@ -354,13 +369,20 @@ void	ConfigParser::parseServerDirective(ServerConfig& server){
 
 void	ConfigParser::parseServer(Config& config){
 	ServerConfig	server;
+	std::set<std::string>	seen;
 	expect("server");
 	expect("{");
 	while (hasMoreTokens() && currentToken() != "}"){
 		if (currentToken() == "location")
 			parseLocation(server);
-		else
-		parseServerDirective(server);
+		else{
+			if (currentToken() != "error_page"){
+				if (seen.find(currentToken()) != seen.end())
+					throw std::runtime_error("Duplicate server directive: " + currentToken());
+				seen.insert(currentToken());
+			}
+			parseServerDirective(server);
+		}
 	}
 	if (!hasMoreTokens())
 		throw std::runtime_error("Unclosed server block");
