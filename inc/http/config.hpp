@@ -42,7 +42,7 @@ class LocationConfig
 		int										getReturnCode() const;
 		const std::string&							getReturnTarget() const;
 		const std::map<std::string, std::string>&	getCGI() const;
-	
+
 
 		void	setPath(const std::string& path);
 		void	setMethods(const std::vector<std::string>& methods);
@@ -84,7 +84,7 @@ class	ServerConfig
 		const std::map<int, std::string>&	getErrorPages() const;
 		const std::vector<LocationConfig>&	getLocations() const;
 
-		
+
 		void	setPort(int port);
 		void	setHost(const std::string& host);
 		void	setServerName(const std::string& name);
