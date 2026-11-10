@@ -6,29 +6,6 @@
 #include <cctype>
 #include <vector>
 #include <limits>
-#include <arpa/inet.h>
-
-// struct HttpRequest
-// {
-//     // Which socket/server received this request
-//     std::string localHost; ///0.0.0.0
-//     int         localPort;
-
-//     // Request line
-//     std::string method;
-//     std::string target;
-//     std::string path;
-//     std::string queryString;
-//     std::string version;
-
-//     // All HTTP headers, preferably normalized to lowercase keys
-//     std::map<std::string, std::string> headers;
-
-//     // Request body
-//     size_t contentLength;
-//     int    bodyFd;
-// };
-
 
 struct HttpRequest
 {
@@ -44,32 +21,6 @@ struct HttpRequest
 	std::string							host;
 	std::string							port;
 };
-
-// class	HttpRequest
-// {
-// 	private:
-// 		std::string							method;
-// 		std::string							target;
-// 		std::string							version;
-// 		std::map<std::string, std::string>	headers;
-// 		std::string							body;
-	
-// 	public:
-// 		HttpRequest();
-// 		~HttpRequest();
-
-// 		void	set_method(const std::string&	meth);
-// 		void	set_target(const std::string&	targ);
-// 		void	set_version(const std::string&	vers);
-// 		void	set_header(const std::string& name, const std::string& value);
-// 		void	set_body(const std::string& _body);
-
-// 		const std::string&							get_method() const;
-// 		const std::string&							get_target() const;
-// 		const std::string&							get_version() const;
-// 		const std::string&							get_body() const;
-// 		const std::map<std::string, std::string>&	get_headers() const;
-// };
 
 class HttpParser
 {
@@ -110,7 +61,6 @@ class HttpParser
 		bool	parse_headers(std::string& buffer);
 		bool	parse_body(std::string& buffer);
 
-		ErrorCode	get_error_code() const;
 		bool		set_error(ErrorCode code);
 
 		///// request-line helpers
@@ -127,7 +77,7 @@ class HttpParser
 		bool		parse_host_header(const std::string& value);
 		bool		valid_host_name(const std::string& value) const;
 		bool		valid_port(const std::string& value) const;
-		bool		valid_ipv6(const std::string& value) const; /// remove later
+		bool		valid_ip_literal(const std::string& value) const;
 
 		///// body content-length
 		std::vector<std::string>	split(const std::string& str, char del) const;
@@ -152,6 +102,7 @@ class HttpParser
 
 		bool	is_complete() const;
 		bool	has_error() const;
+		ErrorCode	get_error_code() const;
 
 		State	get_state() const;
 		const HttpRequest&	get_request() const;

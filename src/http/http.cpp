@@ -1,58 +1,7 @@
 #include "../../inc/http/http.hpp"
 
-
-// HttpRequest::HttpRequest() {}
-// HttpRequest::~HttpRequest() {}
-
-// void	HttpRequest::set_method(const std::string&	meth){
-// 	method = meth;
-// }
-
-// void	HttpRequest::set_target(const std::string&	targ){
-// 	target = targ;
-// }
-
-// void	HttpRequest::set_version(const std::string&	vers){
-// 	version = vers;
-// }
-
-// void	HttpRequest::set_header(const std::string& name, const std::string& value){
-// 	headers[name] = value;
-// }
-
-// void	HttpRequest::set_body(const std::string& _body){
-// 	body = _body;
-// }
-
-// ////////
-
-// const std::string&   HttpRequest::get_method() const{
-// 	return method;
-// }
-
-// const std::string&   HttpRequest::get_target() const{
-// 	return target;
-// }
-
-// const std::string&   HttpRequest::get_version() const{
-// 	return version;
-// }
-
-// const std::map<std::string, std::string>&HttpRequest::get_headers() const{
-// 	return headers;
-// }
-
-// const std::string&   HttpRequest::get_body() const{
-// 	return body;
-// }
-
-/////////
-/////////
-/////////
-/////////
-
-HttpParser::HttpParser(size_t _max_body_size) : state(REQUEST_LINE), content_length(0), chunk_size(0), 
-	chunk_received(0), max_body_size(_max_body_size), error_code(NO_ERROR) {}
+HttpParser::HttpParser(size_t _max_body_size) : state(REQUEST_LINE), error_code(NO_ERROR), content_length(0),
+	chunk_size(0), chunk_received(0), max_body_size(_max_body_size) {}
 HttpParser::~HttpParser() {}
 
 HttpParser::State	HttpParser::get_state() const{
@@ -76,25 +25,25 @@ bool	HttpParser::parse_request_line(std::string& buffer){
 	line = buffer.substr(0, end);
 	space1 = line.find(' ');
 	if (space1 == std::string::npos){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	space2 = line.find(' ', space1 + 1);
 	if (space2 == std::string::npos){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	request.method = line.substr(0, space1);
 	request.target = line.substr(space1 + 1, space2 - space1 - 1);
 	request.version = line.substr(space2 + 1);
 	if (!valid_method(request.method) || !valid_target(request.target) || request.version.empty()){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
+	if (request.version.size() != 8 || request.version.compare(0, 5, "HTTP/") != 0
+		|| request.version[5] < '0' || request.version[5] > '9'
+		|| request.version[6] != '.'
+		|| request.version[7] < '0' || request.version[7] > '9')
+		return set_error(BAD_REQUEST);
 	if (request.version != "HTTP/1.1"){
-		error_code = HTTP_VERSION_NOT_SUPPORTED;
-		state = ERROR;
-		return false;
+		return set_error(HTTP_VERSION_NOT_SUPPORTED);
 	}
 	query = request.target.find('?');
 	if (query == std::string::npos){
@@ -123,37 +72,30 @@ bool	HttpParser::parse_headers(std::string& buffer){
 			return false;
 		if (end == 0){
 			if (!validate_request_headers()){
-				error_code = BAD_REQUEST;
-				state = ERROR;
-				return false;
+				return set_error(BAD_REQUEST);
 			}
 			buffer.erase(0, 2);
 			return determine_body_framing();
 		}
 		line = buffer.substr(0, end);
 		if (line[0] == ' ' || line[0] == '\t'){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		colon = line.find(':');
 		if (colon == std::string::npos){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		value = trim_ows(line.substr(colon + 1));
 		if (!valid_header_value(value)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		name = line.substr(0, colon);
 		if (!valid_header_name(name)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		name = to_lower(name);
 		if (name == "host" && request.headers.find(name) != request.headers.end()){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		if (request.headers.find(name) == request.headers.end())
 			request.headers[name] = value;
@@ -168,8 +110,7 @@ bool	HttpParser::parse_body(std::string& buffer){
 	size_t	to_read;
 
 	if (request.body.size() > content_length){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	remaining = content_length - request.body.size();
 	if (remaining == 0){
@@ -202,9 +143,7 @@ bool	HttpParser::parse_chunk_size(std::string& buffer){
 	if (semicolon != std::string::npos)
 		line = line.substr(0, semicolon);
 	if (!parse_hex_size(line, chunk_size)){
-		error_code = BAD_REQUEST;
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	buffer.erase(0, end + 2);
 	chunk_received = 0;
@@ -220,8 +159,7 @@ bool	HttpParser::parse_chunk_data(std::string& buffer){
 	size_t	to_read;
 
 	if (chunk_received > chunk_size){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	remaining = chunk_size - chunk_received;
 	if (remaining > 0)
@@ -232,9 +170,9 @@ bool	HttpParser::parse_chunk_data(std::string& buffer){
 			to_read = buffer.size();
 		else
 			to_read = remaining;
-		if (to_read > max_body_size|| request.body.size() > max_body_size - to_read){
-			state = ERROR;
-			return false;
+		if (to_read > max_body_size|| 
+			request.body.size() > max_body_size - to_read){
+			return set_error(CONTENT_TOO_LARGE);
 		}
 		request.body.append(buffer, 0, to_read);
 		buffer.erase(0, to_read);
@@ -245,8 +183,7 @@ bool	HttpParser::parse_chunk_data(std::string& buffer){
 	if (buffer.size() < 2)
 		return false;
 	if (buffer[0] != '\r' || buffer[1] != '\n'){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	buffer.erase(0, 2);
 	chunk_size = 0;
@@ -274,24 +211,20 @@ bool	HttpParser::parse_chunk_trailers(std::string& buffer){
 		}
 		line = buffer.substr(0, end);
 		if (line[0] == ' ' || line[0] == '\t'){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		colon = line.find(':');
 		if (colon == std::string::npos){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		name = line.substr(0, colon);
 		value = trim_ows(line.substr(colon + 1));
 		if (!valid_header_name(name) || !valid_header_value(value)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		name = to_lower(name);
 		if (forbidden_trailer(name)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		request.trailers[name] = value;
 		buffer.erase(0, end + 2);

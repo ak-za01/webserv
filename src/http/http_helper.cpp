@@ -122,21 +122,18 @@ bool	HttpParser::determine_body_framing(){
 	_content_length = request.headers.find("content-length");
 	if (transfer_encoding != request.headers.end() 
 		&& _content_length != request.headers.end()){
-		state = ERROR;
-		return false;
+		return set_error(BAD_REQUEST);
 	}
 	if (transfer_encoding != request.headers.end()){
 		if (!valid_transfer_encoding(transfer_encoding->second)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		state = CHUNK_SIZE;
 		return true;
 	}
 	if (_content_length != request.headers.end()){
 		if (!parse_content_length(_content_length->second)){
-			state = ERROR;
-			return false;
+			return set_error(BAD_REQUEST);
 		}
 		if (content_length > max_body_size)
 			return set_error(CONTENT_TOO_LARGE);
@@ -233,13 +230,14 @@ bool	HttpParser::valid_port(const std::string& value) const{
 	return true;
 }
 
-bool	HttpParser::valid_ipv6(const std::string& value) const{ ///// remove this method
-	struct	in6_addr	addr;
-
+bool	HttpParser::valid_ip_literal(const std::string& value) const{
 	if (value.empty())
 		return false;
-	if (inet_pton(AF_INET6, value.c_str(), &addr) != 1)
-		return false;
+	for (size_t i = 0; i < value.size(); i++){
+		if (!std::isxdigit(static_cast<unsigned char>(value[i])) 
+			&& value[i] != ':' && value[i] != '.')
+			return false;
+	}
 	return true;
 }
 
@@ -256,7 +254,7 @@ bool	HttpParser::parse_host_header(const std::string& value){
 		if (close == std::string::npos)
 			return false;
 		request.host = value.substr(1, close - 1);
-		if (!valid_ipv6(request.host)) //// URGENT-- {to me in the future} must change to valid_host_name wa3ndaaaak tnsahaaa
+		if (!valid_ip_literal(request.host))
 			return false;
 		if (close + 1 == value.size())
 			return true;
@@ -323,4 +321,13 @@ bool	HttpParser::set_error(ErrorCode code){
 	error_code = code;
 	state = ERROR;
 	return false;
+}
+
+void	HttpParser::reset(){
+	state = REQUEST_LINE;
+	request = HttpRequest();
+	content_length = 0;
+	chunk_size = 0;
+	chunk_received = 0;
+	error_code = NO_ERROR;
 }
