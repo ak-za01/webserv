@@ -193,14 +193,10 @@ bool	HttpParser::parse_chunk_data(std::string& buffer){
 }
 
 bool	HttpParser::parse_chunk_trailers(std::string& buffer){
-	size_t		end;
-	size_t		colon;
-	std::string	line;
-	std::string	name;
-	std::string	value;
+	size_t	end;
+	size_t	colon;
 
-	while(true)
-	{
+	while (true){
 		end = buffer.find("\r\n");
 		if (end == std::string::npos)
 			return false;
@@ -209,24 +205,10 @@ bool	HttpParser::parse_chunk_trailers(std::string& buffer){
 			state = COMPLETE;
 			return true;
 		}
-		line = buffer.substr(0, end);
-		if (line[0] == ' ' || line[0] == '\t'){
+		colon = buffer.find(':');
+		if (colon == std::string::npos || colon >= end || !valid_header_name(buffer.substr(0, colon))
+			|| !valid_header_value(buffer.substr(colon + 1, end - colon - 1)))
 			return set_error(BAD_REQUEST);
-		}
-		colon = line.find(':');
-		if (colon == std::string::npos){
-			return set_error(BAD_REQUEST);
-		}
-		name = line.substr(0, colon);
-		value = trim_ows(line.substr(colon + 1));
-		if (!valid_header_name(name) || !valid_header_value(value)){
-			return set_error(BAD_REQUEST);
-		}
-		name = to_lower(name);
-		if (forbidden_trailer(name)){
-			return set_error(BAD_REQUEST);
-		}
-		request.trailers[name] = value;
 		buffer.erase(0, end + 2);
 	}
 }

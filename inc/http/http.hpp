@@ -16,7 +16,6 @@ struct HttpRequest
 	std::string							version;
 	std::map<std::string, std::string>	headers;
 	std::string							body;
-	std::map<std::string, std::string>	trailers;
 
 	std::string							host;
 	std::string							port;
@@ -91,7 +90,6 @@ class HttpParser
 		bool	parse_chunk_data(std::string& buffer);
 		bool	parse_chunk_trailers(std::string& buffer);
 		bool	valid_transfer_encoding(const std::string& value) const;
-		bool	forbidden_trailer(const std::string& name) const;
 
 	public:
 		HttpParser(size_t max_body_size);

@@ -186,16 +186,6 @@ bool	HttpParser::valid_transfer_encoding(const std::string& value) const{
 	return true;
 }
 
-bool	HttpParser::forbidden_trailer(const std::string& name) const{
-	if (name == "content-length")
-		return true;
-	if (name == "transfer-encoding")
-		return true;
-	if (name == "host")
-		return true;
-	return false;
-}
-
 ////////
 
 
