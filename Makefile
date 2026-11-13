@@ -5,10 +5,12 @@ CXX     = c++
 CXXFLAGS = -Wall -Wextra -Werror -std=c++98
 
 SRCS    = main.cpp src/http/config.cpp src/http/configParser.cpp\
-		  src/http/http.cpp src/http/http_helper.cpp
+		  src/http/http.cpp src/http/http_helper.cpp\
+		  src/http/response.cpp
 OBJS    = $(SRCS:.cpp=.o)
 
-HEADERS = inc/http/config.hpp inc/http/configParser.hpp inc/http/http.hpp
+HEADERS = inc/http/config.hpp inc/http/configParser.hpp inc/http/http.hpp\
+		  inc/http/response.hpp
 
 TEST_SRC = tests/http_chunk_edges.cpp
 PARSER_SRCS = src/http/http.cpp src/http/http_helper.cpp

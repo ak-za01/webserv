@@ -2,91 +2,106 @@
 #include <map>
 #include <string>
 #include "inc/http/http.hpp"
+#include "inc/http/response.hpp"
 
-static const char *state_name(HttpParser::State state)
+// int main(){
+//     HttpResponseBuilder response;
+//     std::map<std::string, std::string>  headers;
+//     headers["Content-Length"] = "30";
+//     HttpResponse    strct;
+//     strct.status_code = 305;
+//     // strct.headers["Content-Length"] = "3023";
+//     // strct.headers["Content-Type"] = "text/plain";
+//     strct.body = "THIS SHOULD NOT APPEAR";
+//     strct.body_fd = -1;
+//     strct.body_size = strct.body.size();
+//     std::cout << response.build(strct) << std::endl;
+    
+//     return 0;
+// }
+
+static void	print_test(const std::string& name, const std::string& response)
 {
-    if (state == HttpParser::REQUEST_LINE) return "REQUEST_LINE";
-    if (state == HttpParser::HEADERS) return "HEADERS";
-    if (state == HttpParser::BODY_CONTENT_LENGTH) return "BODY_CONTENT_LENGTH";
-    if (state == HttpParser::CHUNK_SIZE) return "CHUNK_SIZE";
-    if (state == HttpParser::CHUNK_DATA) return "CHUNK_DATA";
-    if (state == HttpParser::CHUNK_TRAILERS) return "CHUNK_TRAILERS";
-    if (state == HttpParser::COMPLETE) return "COMPLETE";
-    if (state == HttpParser::ERROR) return "ERROR";
-    return "UNKNOWN";
+	std::cout << "\n========== " << name << " ==========\n";
+	std::cout << response;
+	std::cout << "\n=====================================\n";
 }
 
-static void run_test(const std::string& name, const std::string& raw,
-    HttpParser::State expected, bool future_rule)
+int	main(void)
 {
-    HttpParser parser(1024);
-    std::string buffer = raw;
-    const HttpRequest *req;
-    std::map<std::string, std::string>::const_iterator it;
+	HttpResponseBuilder	builder;
+	HttpResponse		response;
+	std::string		result;
 
-    parser.parse(buffer);
-    req = &parser.get_request();
-    std::cout << "\n========================================\n";
-    std::cout << "TEST: " << name << "\n";
-    std::cout << "Expected: " << state_name(expected) << "\n";
-    if (future_rule)
-        std::cout << "NOTE: Host-value validation not implemented yet\n";
-    std::cout << "Actual:   " << state_name(parser.get_state()) << "\n";
-    std::cout << "RESULT: "
-        << (parser.get_state() == expected ? "PASS" : "FAIL") << "\n";
-    std::cout << "--- Parsed HttpRequest ---\n";
-    std::cout << "Method:  [" << req->method << "]\n";
-    std::cout << "Target:  [" << req->target << "]\n";
-    std::cout << "Path:    [" << req->path << "]\n";
-    std::cout << "Query:   [" << req->queryString << "]\n";
-    std::cout << "Version: [" << req->version << "]\n";
-    std::cout << "Headers:\n";
-    for (it = req->headers.begin(); it != req->headers.end(); ++it){
-        std::cout << "  [" << it->first << "] = [" << it->second << "]\n";
-	}
-	std::cout << "Host:    [" << req->host << "]\n";
-	std::cout << "Port:    [" << req->port << "]\n";
-    std::cout << "Body:    [" << req->body << "]\n";
-    std::cout << "Remaining buffer: [" << buffer << "]\n";
-}
+	// TEST 1: Simple 200 with inline body
+	response.status_code = 200;
+	response.headers.clear();
+	response.headers["Content-Type"] = "text/plain";
+	response.body = "hello wolrd!";
+	response.body_fd = -1;
+	response.body_size = response.body.size();
 
-int main()
-{
-	run_test(
-	"19 - Valid custom method",
-	"BANANA / HTTP/1.1\r\n"
-	"Host: localhost\r\n"
-	"\r\n",
-	HttpParser::COMPLETE,
-	false
-);
+	result = builder.build(response);
+	print_test("200 INLINE BODY", result);
 
-run_test(
-	"20 - Valid method with hyphen",
-	"CUSTOM-METHOD / HTTP/1.1\r\n"
-	"Host: localhost\r\n"
-	"\r\n",
-	HttpParser::COMPLETE,
-	false
-);
 
-run_test(
-	"21 - Invalid method with @",
-	"GE@T / HTTP/1.1\r\n"
-	"Host: localhost\r\n"
-	"\r\n",
-	HttpParser::ERROR,
-	false
-);
+	// TEST 2: 200 with file descriptor body
+	response.status_code = 200;
+	response.headers.clear();
+	response.headers["Content-Type"] = "image/png";
+	response.body.clear();
+	response.body_fd = 42;
+	response.body_size = 1234;
 
-run_test(
-	"22 - Invalid method with slash",
-	"GET/TEST / HTTP/1.1\r\n"
-	"Host: localhost\r\n"
-	"\r\n",
-	HttpParser::ERROR,
-	false
-);
+	result = builder.build(response);
+	print_test("200 BODY FD", result);
+
+
+	// TEST 3: 204 No Content
+	response.status_code = 204;
+	response.headers.clear();
+	response.body = "this should disappear";
+	response.body_fd = -1;
+	response.body_size = response.body.size();
+
+	result = builder.build(response);
+	print_test("204 NO CONTENT", result);
+
+
+	// TEST 4: Redirect
+	response.status_code = 301;
+	response.headers.clear();
+	response.headers["Location"] = "/new-page";
+	response.body.clear();
+	response.body_fd = -1;
+	response.body_size = 0;
+
+	result = builder.build(response);
+	print_test("301 REDIRECT", result);
+
+
+	// TEST 5: Existing 404 body
+	response.status_code = 404;
+	response.headers.clear();
+	response.headers["Content-Type"] = "text/html";
+	response.body = "<h1>404 Not Found</h1>";
+	response.body_fd = -1;
+	response.body_size = response.body.size();
+
+	result = builder.build(response);
+	print_test("404 WITH BODY", result);
+
+
+	// TEST 6: Unknown status -> 500
+	response.status_code = 799;
+	response.headers.clear();
+	response.body = "internal error";
+	response.body_fd = -1;
+	response.body_size = response.body.size();
+
+	result = builder.build(response);
+	print_test("UNKNOWN STATUS", result);
+
 	return 0;
 }
 
