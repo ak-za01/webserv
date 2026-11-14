@@ -37,6 +37,9 @@ int	main(void)
 	response.status_code = 200;
 	response.headers.clear();
 	response.headers["Content-Type"] = "text/plain";
+    response.headers["content-length"] = "999";
+    response.headers["CONTENT-LENGTH"] = "888";
+    response.headers["cOnTeNt-LeNgTh"] = "777";
 	response.body = "hello wolrd!";
 	response.body_fd = -1;
 	response.body_size = response.body.size();

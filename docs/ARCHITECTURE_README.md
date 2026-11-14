@@ -2,8 +2,8 @@
 
 This document focuses on the HTTP parsing architecture and its boundary with
 the rest of the server. The current source tree contains the configuration
-model/parser and the HTTP request parser. The socket server, response
-generation, and event-loop implementation are still integration work.
+model/parser, HTTP request parser, and HTTP response builder. Socket handling,
+routing, file transmission, and event-loop integration remain separate work.
 
 ## High-level architecture
 
@@ -22,7 +22,7 @@ flowchart TD
     HttpRequest["HttpRequest"]
     Router["Location/method routing<br/>(planned)"]
     Handler["Static, upload, redirect, or CGI handler<br/>(planned)"]
-    Response["HTTP response<br/>(planned)"]
+    Response["HttpResponseBuilder<br/>Response serialization"]
 
     ConfigFile --> ConfigParser
     ConfigParser --> Config
@@ -46,24 +46,26 @@ then gets independent connection state, including its own receive buffer and
 
 ## Repository layers
 
-```text
-webserv/
-├── inc/http/
-│   ├── config.hpp          Configuration data model
-│   ├── configParser.hpp    Configuration parser interface
-│   └── http.hpp            HttpRequest and HttpParser interface
-├── src/http/
-│   ├── config.cpp          Configuration validation and accessors
-│   ├── configParser.cpp    Configuration file parsing
-│   ├── http.cpp            HTTP parser state transitions
-│   └── http_helper.cpp     HTTP validation and body-framing helpers
-├── tests/
-│   ├── http_parser_test.cpp
-│   └── http_parser_stress.cpp
-├── www/                    Static files, uploads, errors, and CGI files
-├── default.conf            Example multi-server configuration
-├── test.conf               Minimal configuration example
-└── Makefile                Build and test targets
+```mermaid
+flowchart LR
+    Repo["webserv/"] --> Include["inc/http/"]
+    Include --> ConfigHeader["config.hpp<br/>Configuration data model"]
+    Include --> ParserHeader["configParser.hpp<br/>Configuration parser interface"]
+    Include --> HttpHeader["http.hpp<br/>HttpRequest and HttpParser interface"]
+    Include --> ResponseHeader["response.hpp<br/>HttpResponse and HttpResponseBuilder interface"]
+    Repo --> Source["src/http/"]
+    Source --> ConfigSource["config.cpp<br/>Configuration validation and accessors"]
+    Source --> ParserSource["configParser.cpp<br/>Configuration file parsing"]
+    Source --> HttpSource["http.cpp<br/>HTTP parser state transitions"]
+    Source --> Helpers["http_helper.cpp<br/>HTTP validation and body-framing helpers"]
+    Source --> ResponseSource["response.cpp<br/>Response cleanup and serialization"]
+    Repo --> Tests["tests/"]
+    Tests --> ParserTest["http_chunk_edges.cpp"]
+    Tests --> ResponseTest["http_response_test.cpp"]
+    Repo --> Www["www/<br/>Static files, uploads, errors, and CGI files"]
+    Repo --> Default["default.conf<br/>Example multi-server configuration"]
+    Repo --> TestConfig["test.conf<br/>Minimal configuration example"]
+    Repo --> Makefile["Makefile<br/>Build and test targets"]
 ```
 
 ## Configuration lifecycle
@@ -115,19 +117,16 @@ not a line-at-a-time utility and it does not read from a socket itself. The
 connection layer owns the receive buffer; `HttpParser` owns the current
 protocol state and the partially built request.
 
-```text
-client socket
-    | recv()
-    v
-connection.inputBuffer ------------------+
-    |                                     | bytes not consumed yet
-    | parse(inputBuffer)                  | remain for the next request
-    v                                     |
-HttpParser -- builds --> HttpRequest      |
-    |                                     |
-    +-- COMPLETE: request is ready -------+
-    +-- incomplete: wait for recv()
-    +-- ERROR: return parser error code
+```mermaid
+flowchart TD
+    Socket["client socket"] -->|recv| Buffer["connection.inputBuffer"]
+    Buffer -->|parse inputBuffer| Parser["HttpParser"]
+    Parser -->|builds| Request["HttpRequest"]
+    Buffer --> Remaining["Unconsumed bytes remain for the next request"]
+    Parser --> Complete["COMPLETE: request is ready"]
+    Complete --> Remaining
+    Parser --> Wait["incomplete: wait for recv()"]
+    Parser --> Error["ERROR: return parser error code"]
 ```
 
 ## How one HTTP request works
@@ -231,12 +230,12 @@ either header, the request has no body and becomes `COMPLETE`.
 For `Content-Length: 11`, the parser waits until it has read exactly 11 body
 bytes:
 
-```text
-body bytes received:  "hello"
-request.body:          "hello"       -> wait
-
-more bytes received:   " world"
-request.body:           "hello world" -> COMPLETE
+```mermaid
+flowchart TD
+    First["Receive body bytes: &quot;hello&quot;"]
+    First --> Partial["request.body = &quot;hello&quot;"] --> Wait["Wait for more bytes"]
+    Wait --> More["Receive more bytes: &quot; world&quot;"]
+    More --> Full["request.body = &quot;hello world&quot;"] --> Complete["COMPLETE"]
 ```
 
 The body can arrive over many socket reads. The parser appends only the
@@ -260,36 +259,37 @@ hello\r\n
 
 The parser processes this as:
 
-```text
-CHUNK_SIZE       "5"  -> chunk_size = 5
-CHUNK_DATA       "hello" + CRLF -> append "hello"
-CHUNK_SIZE       "6"  -> chunk_size = 6
-CHUNK_DATA       " world" + CRLF -> append " world"
-CHUNK_SIZE       "0"  -> CHUNK_TRAILERS
-CHUNK_TRAILERS   empty line -> COMPLETE
+```mermaid
+flowchart TD
+    Size5["CHUNK_SIZE: &quot;5&quot;<br/>chunk_size = 5"]
+    Size5 --> Data5["CHUNK_DATA: &quot;hello&quot; + CRLF<br/>Append &quot;hello&quot;"]
+    Data5 --> Size6["CHUNK_SIZE: &quot;6&quot;<br/>chunk_size = 6"]
+    Size6 --> Data6["CHUNK_DATA: &quot; world&quot; + CRLF<br/>Append &quot; world&quot;"]
+    Data6 --> Zero["CHUNK_SIZE: &quot;0&quot;"]
+    Zero --> Trailers["CHUNK_TRAILERS: empty line"] --> Complete["COMPLETE"]
 ```
 
 `HttpRequest::body` contains the decoded value `"hello world"`; chunk sizes
-and framing `CRLF` bytes are not included. Trailer fields are stored in
-`HttpRequest::trailers`, while forbidden trailer names such as `Host`,
-`Content-Length`, and `Transfer-Encoding` are rejected.
+and framing `CRLF` bytes are not included. Trailer fields are validated for
+basic name/value syntax and discarded through the final empty line. They are
+not merged into headers and cannot change the original Host or framing.
+`HttpRequest` has no trailer map; subsequent request bytes stay in the buffer.
 
 ### The parsed result
 
 When parsing completes, the request is represented as:
 
-```text
-HttpRequest
-├── method:       "POST"
-├── target:       "/upload/image.txt?overwrite=true"
-├── path:         "/upload/image.txt"
-├── queryString:  "overwrite=true"
-├── version:      "HTTP/1.1"
-├── host:         "webserv.local"
-├── port:         "8080"
-├── headers:      normalized header map
-├── body:         "hello world"
-└── trailers:     decoded trailer map
+```mermaid
+flowchart LR
+    Request["HttpRequest"] --> Method["method: &quot;POST&quot;"]
+    Request --> Target["target: &quot;/upload/image.txt?overwrite=true&quot;"]
+    Request --> Path["path: &quot;/upload/image.txt&quot;"]
+    Request --> Query["queryString: &quot;overwrite=true&quot;"]
+    Request --> Version["version: &quot;HTTP/1.1&quot;"]
+    Request --> Host["host: &quot;webserv.local&quot;"]
+    Request --> Port["port: &quot;8080&quot;"]
+    Request --> Headers["headers: normalized header map"]
+    Request --> Body["body: &quot;hello world&quot;"]
 ```
 
 The next server layer uses `path`, `method`, headers, and body to select a
@@ -351,14 +351,13 @@ stateDiagram-v2
     CHUNK_SIZE --> CHUNK_TRAILERS: zero size
     CHUNK_TRAILERS --> COMPLETE: empty trailer line
     REQUEST_LINE --> ERROR: invalid request line
-    HEADERS --> ERROR: invalid headers or Host
-    BODY_CONTENT_LENGTH --> ERROR: body limit exceeded
+    HEADERS --> ERROR: invalid headers, Host, framing, or announced body too large
+    BODY_CONTENT_LENGTH --> ERROR: inconsistent body counter
     CHUNK_SIZE --> ERROR: invalid chunk size
     CHUNK_DATA --> ERROR: invalid framing or body limit
     CHUNK_TRAILERS --> ERROR: invalid trailer
     COMPLETE --> [*]
     ERROR --> [*]
-}
 ```
 
 The implementation advances through the states in a loop. A parser helper
@@ -374,8 +373,8 @@ returns when it needs more bytes, so incomplete input is not an error:
    `COMPLETE`.
 6. Body bytes are appended to `HttpRequest::body` until the selected framing
    is complete.
-7. A zero-sized chunk enters `CHUNK_TRAILERS`; the empty trailer line enters
-   `COMPLETE`.
+7. A zero-sized chunk enters `CHUNK_TRAILERS`; valid trailer lines are erased
+   without storage, and the final empty line enters `COMPLETE`.
 
 ### Request line
 
@@ -388,6 +387,8 @@ METHOD SP TARGET SP HTTP-VERSION CRLF
 The current implementation requires a non-empty token method, a target
 starting with `/`, and `HTTP/1.1`. The target is retained in
 `HttpRequest::target` and split at `?` into `path` and `queryString`.
+Malformed version syntax produces 400; valid `HTTP/digit.digit` versions other
+than `HTTP/1.1` produce 505. The path and query are not percent-decoded here.
 
 ### Headers
 
@@ -419,8 +420,15 @@ chunk-data CRLF
 
 Chunk data is decoded into `HttpRequest::body`; chunk-size lines and framing
 CRLF are not included in the body. The zero-sized chunk is followed by
-optional trailers. Forbidden trailer names such as `content-length`,
-`transfer-encoding`, and `host` are rejected.
+optional trailers. Each trailer line must have a valid name, colon, and value;
+valid lines are discarded, including names such as `content-length`,
+`transfer-encoding`, and `host`. There is no name-based blacklist. Chunk-extension
+text after the first semicolon is ignored without syntax validation.
+
+Only decoded body size is bounded here; request-line/header/trailer sizes and
+counts have no parser-level limit. Host literal checks are character checks,
+not complete IPv6 validation. See [current parser rules](HTTP_REQUEST_MESSAGE_PARSER.md)
+for these limits and the exact buffer/reset behavior.
 
 ### Incomplete input, completion, and errors
 
@@ -495,7 +503,13 @@ The Makefile builds with C++98 and strict warnings:
 make
 make test
 make test-sanitize
+make test-parser
+make test-parser-sanitize
 ```
+
+`make test` and `make test-sanitize` run response checks; the two `test-parser`
+targets run request checks. On 2026-11-14, each response run passed 22,620 checks
+and each parser run passed 1,027,786 checks, with no sanitizer diagnostics.
 
 The parser tests exercise complete and fragmented requests, body framing,
 chunked encoding, limits, parser reset, pipelining, and multiple independent
@@ -504,7 +518,9 @@ parser instances. They do not yet test real sockets or event-loop behavior.
 ## Related documentation
 
 - [`README.md`](./README.md): HTTP parser and event-loop integration diagrams.
-- [`docs/HTTP_REQUEST_MESSAGE_PARSER.md`](./docs/HTTP_REQUEST_MESSAGE_PARSER.md):
+- [`HTTP_REQUEST_MESSAGE_PARSER.md`](./HTTP_REQUEST_MESSAGE_PARSER.md):
   parser state-machine details.
-- [`docs/CONFIG_ARCHITECTURE_README.md`](./docs/CONFIG_ARCHITECTURE_README.md):
+- [`CONFIG_ARCHITECTURE_README.md`](./CONFIG_ARCHITECTURE_README.md):
   configuration architecture notes.
+- [`HTTP_RESPONSE_GENERATION.md`](./HTTP_RESPONSE_GENERATION.md): response
+  framing, header cleanup, file handoff, and verified fixes.

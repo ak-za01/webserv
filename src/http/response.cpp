@@ -27,11 +27,75 @@ std::string HttpResponseBuilder::gen_phrase(int status_code) const{
     return it->second;
 }
 
-std::string HttpResponseBuilder::build(HttpResponse& response){
+std::string	HttpResponseBuilder::to_lower(const std::string& str) const
+{
+	std::string	result;
+
+	result = str;
+	for (size_t a = 0; a < result.size(); a++){
+		result[a] = std::tolower(static_cast<unsigned char>(result[a]));
+	}
+	return result;
+}
+
+void    HttpResponseBuilder::erase_header(HttpResponse& response, const std::string& name) const{
+    std::map<std::string, std::string>::iterator    it;
+    std::map<std::string, std::string>::iterator    next;
+    std::string                                     target;
+
+    it = response.headers.begin();
+    target = to_lower(name);
+    while (it != response.headers.end()){
+        next = it;
+        ++next;
+        if (to_lower(it->first) == target)
+            response.headers.erase(it);
+        it = next;
+    }
+}
+
+bool	HttpResponseBuilder::is_token_char(char c) const{
+	if (std::isalnum(static_cast<unsigned char>(c)))
+		return true;
+	if (c == '!' || c == '#' || c == '$' || c == '%'
+		||c == '&' || c == '\'' || c == '*' || c == '+'
+		|| c == '-' || c == '.' || c == '^' || c == '_'
+		|| c == '`' || c == '|' || c == '~')
+		return true;
+	return false;
+}
+
+bool	HttpResponseBuilder::valid_header_name(const std::string& name) const{
+	if (name.empty())
+		return false;
+	for (size_t a = 0; a < name.size(); a++){
+		if (!is_token_char(name[a]))
+			return false;
+	}
+	return true;
+}
+
+bool	HttpResponseBuilder::valid_header_value(const std::string& value) const{
+	unsigned char	c;
+	for (size_t a = 0; a < value.size(); a++){
+		c = static_cast<unsigned char>(value[a]);
+        if (c == '\r' || c == '\n')
+            return false;
+		if (c < 32 && c != '\t')
+			return false;
+		if (c == 127)
+			return false;
+	}
+	return true;
+}
+
+std::string HttpResponseBuilder::build(HttpResponse& response)
+{
     std::string         result;
     std::stringstream   ss;
     std::map<std::string, std::string>::const_iterator  it;
 
+    ss.imbue(std::locale::classic());
     if (status_message.find(response.status_code) == status_message.end())
         response.status_code = 500;
     result += "HTTP/1.1 ";
@@ -43,18 +107,24 @@ std::string HttpResponseBuilder::build(HttpResponse& response){
 
     ss.str("");
     ss.clear();
+    erase_header(response, "transfer-encoding");
     if (response.status_code == 204){
         response.body.clear();
         response.body_fd = -1;
         response.body_size = 0;
-        response.headers.erase("Content-Length");
+        erase_header(response, "content-length");
     }
+    if (response.body_fd == -1)
+        response.body_size = response.body.size();
     if (response.status_code != 204){
+        erase_header(response, "content-length");
         ss << response.body_size;
         response.headers["Content-Length"] = ss.str();
     }
 
     for (it = response.headers.begin(); it != response.headers.end(); it++){
+        if (!valid_header_name(it->first) || !valid_header_value(it->second))
+            continue;
         result += it->first;
         result += ": ";
         result += it->second;

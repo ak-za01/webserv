@@ -1,13 +1,15 @@
-# Webserv HTTP Parser and Event Loop
+# Webserv HTTP Components and Event Loop
 
-This repository currently contains the HTTP request parser and its tests. The
+This repository contains the HTTP request parser and an initial response builder.
+See [HTTP response generation: current flow](HTTP_RESPONSE_GENERATION.md) for the
+builder API, file-body handoff, RFC 7230 test coverage, and verified fixes. The
 parser is an incremental state machine: a connection appends bytes received
 from `recv()` to a buffer, and `HttpParser::parse()` consumes only the bytes
 needed for the current request.
 
 > **Implementation status:** the parser is implemented in
-> [`src/http/http.cpp`](./src/http/http.cpp) and
-> [`src/http/http_helper.cpp`](./src/http/http_helper.cpp). A production socket
+> [`src/http/http.cpp`](../src/http/http.cpp) and
+> [`src/http/http_helper.cpp`](../src/http/http_helper.cpp). A production socket
 > event loop is not present in the current source tree. The event-loop diagram
 > below shows how the parser is designed to be integrated.
 
@@ -49,14 +51,14 @@ stateDiagram-v2
 
     HEADERS --> HEADERS: read another header
     HEADERS --> HEADERS: incomplete header / wait for more bytes
-    HEADERS --> ERROR: invalid header or missing/invalid Host
+    HEADERS --> ERROR: invalid headers, Host, framing, or announced body too large
     HEADERS --> BODY_CONTENT_LENGTH: valid Content-Length > 0
     HEADERS --> CHUNK_SIZE: Transfer-Encoding: chunked
     HEADERS --> COMPLETE: no request body
 
     BODY_CONTENT_LENGTH --> BODY_CONTENT_LENGTH: incomplete body / wait
     BODY_CONTENT_LENGTH --> COMPLETE: content_length bytes received
-    BODY_CONTENT_LENGTH --> ERROR: body exceeds configured limit
+    BODY_CONTENT_LENGTH --> ERROR: inconsistent body counter
 
     CHUNK_SIZE --> CHUNK_SIZE: incomplete chunk-size line / wait
     CHUNK_SIZE --> ERROR: invalid hexadecimal size
@@ -67,9 +69,9 @@ stateDiagram-v2
     CHUNK_DATA --> ERROR: missing chunk CRLF or body too large
     CHUNK_DATA --> CHUNK_SIZE: chunk payload and CRLF consumed
 
-    CHUNK_TRAILERS --> CHUNK_TRAILERS: read another trailer
+    CHUNK_TRAILERS --> CHUNK_TRAILERS: validate and discard another trailer
     CHUNK_TRAILERS --> CHUNK_TRAILERS: incomplete trailer / wait
-    CHUNK_TRAILERS --> ERROR: invalid or forbidden trailer
+    CHUNK_TRAILERS --> ERROR: invalid trailer syntax
     CHUNK_TRAILERS --> COMPLETE: empty line after trailers
 
     COMPLETE --> [*]
@@ -97,13 +99,13 @@ flowchart TD
     K --> M{"Chunk size"}
     M -->|greater than 0| N["Read chunk data and required CRLF"]
     N --> K
-    M -->|zero| O["Read trailers until empty line"]
+    M -->|zero| O["Validate and discard trailers until empty line"]
     O --> L
 
     C -->|malformed| X[ERROR]
     F -->|malformed| X
     H -->|malformed| X
-    J -->|limit exceeded| X
+    I -->|announced length exceeds limit| X
     K -->|malformed| X
     N -->|malformed| X
     O -->|malformed| X
@@ -114,6 +116,11 @@ without entering `ERROR`. The caller waits for the next socket read and calls
 `parse()` again with the same buffer. On success, the parsed request is
 available through `get_request()`. On failure, `get_error_code()` identifies
 the HTTP-oriented error.
+
+Trailer fields are discarded after syntax validation; `HttpRequest` has no
+trailer map. The final empty line is consumed, while subsequent request bytes
+remain in the connection buffer. See [current parser rules](HTTP_REQUEST_MESSAGE_PARSER.md)
+for version handling, host validation limits, and reset behavior.
 
 ## Event-loop integration
 
@@ -162,13 +169,13 @@ flowchart TD
 
 Each client connection should own the following state:
 
-```text
-Connection
-├── socket file descriptor
-├── input buffer
-├── HttpParser
-├── response/output buffer
-└── readiness state (read or write)
+```mermaid
+flowchart TD
+    Connection["Connection"] --> Socket["socket file descriptor"]
+    Connection --> Input["input buffer"]
+    Connection --> Parser["HttpParser"]
+    Connection --> Output["response/output buffer"]
+    Connection --> Readiness["readiness state: read or write"]
 ```
 
 Important event-loop rules:
@@ -183,18 +190,22 @@ Important event-loop rules:
 
 ## Source map
 
-- [`inc/http/http.hpp`](./inc/http/http.hpp): `HttpRequest`, parser states, and
+- [`inc/http/http.hpp`](../inc/http/http.hpp): `HttpRequest`, parser states, and
   parser API.
-- [`src/http/http.cpp`](./src/http/http.cpp): request-line, headers, body, and
+- [`src/http/http.cpp`](../src/http/http.cpp): request-line, headers, body, and
   state-machine control flow.
-- [`src/http/http_helper.cpp`](./src/http/http_helper.cpp): validation,
+- [`src/http/http_helper.cpp`](../src/http/http_helper.cpp): validation,
   framing, chunked parsing helpers, and error handling.
-- [`tests/http_parser_test.cpp`](./tests/http_parser_test.cpp) and
-  [`tests/http_parser_stress.cpp`](./tests/http_parser_stress.cpp): parser
+- [`tests/http_chunk_edges.cpp`](../tests/http_chunk_edges.cpp): parser
   behavior and incremental-input tests.
 
 ## Running parser tests
 
 ```sh
-make test
+make test-parser
+make test-parser-sanitize
 ```
+
+On 2026-11-14, both parser targets passed 1,027,786 checks with zero failures
+and no sanitizer diagnostics. Response checks run separately with `make test`
+and `make test-sanitize`; both passed 22,620 checks.

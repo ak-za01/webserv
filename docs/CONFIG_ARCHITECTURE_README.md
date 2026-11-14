@@ -51,19 +51,20 @@ Each directive is therefore sent directly to its dedicated parsing function.
 
 While parsing:
 
-```text
-server block   -> ServerConfig
-location block -> LocationConfig
+```mermaid
+flowchart LR
+    ServerBlock["server block"] --> Server["ServerConfig"]
+    LocationBlock["location block"] --> Location["LocationConfig"]
 ```
 
 Each completed location is added to its server, and each completed server is added to `Config`.
 
 The final structure is:
 
-```text
-Config
-└── vector<ServerConfig>
-      └── vector<LocationConfig>
+```mermaid
+flowchart TD
+    Config["Config"] --> Servers["vector&lt;ServerConfig&gt;"]
+    Servers --> Locations["vector&lt;LocationConfig&gt;"]
 ```
 
 ## Duplicate handling
@@ -92,12 +93,10 @@ is converted to bytes and stored as a `size_t`.
 
 After parsing finishes, semantic validation runs:
 
-```text
-Config::validate()
-   ↓
-ServerConfig::validate()
-   ↓
-LocationConfig::validate()
+```mermaid
+flowchart TD
+    Config["Config::validate()"] --> Server["ServerConfig::validate()"]
+    Server --> Location["LocationConfig::validate()"]
 ```
 
 Validation checks things such as valid HTTP methods, location paths, upload/CGI configuration, required server fields, duplicate locations, and duplicate `host:port` endpoints.
@@ -120,136 +119,38 @@ This allows the runtime to work with structured C++ objects instead of parsing c
 
 ## Flow diagram
 
-```text
-                         +------------------+
-                         | Config(filename) |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |   ConfigParser   |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |    readFile()    |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |    tokenize()    |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |  parseConfig()   |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |  parseServer()   |
-                         +--------+---------+
-                                  |
-                  +---------------+---------------+
-                  |                               |
-                  v                               v
-       +----------------------+        +------------------+
-       | Server directive?    |        | location found?  |
-       +----------+-----------+        +--------+---------+
-                  | yes                         | yes
-                  v                             v
-       +----------------------+        +------------------+
-       |parseServerDirective()|        | parseLocation()  |
-       +----------+-----------+        +--------+---------+
-                  |                             |
-                  v                             v
-       +----------------------+        +------------------------+
-       | _serverHandlers map  |        | LocationConfig created |
-       +----------+-----------+        +-----------+------------+
-                  |                                |
-                  v                                v
-       +----------------------+        +--------------------------+
-       | Fill ServerConfig    |        |parseLocationDirective()  |
-       +----------+-----------+        +-----------+--------------+
-                  |                                |
-                  |                                v
-                  |                    +--------------------------+
-                  |                    | _locationHandlers map    |
-                  |                    +-----------+--------------+
-                  |                                |
-                  |                                v
-                  |                    +--------------------------+
-                  |                    | Fill LocationConfig      |
-                  |                    +-----------+--------------+
-                  |                                |
-                  |                                v
-                  |                    +--------------------------+
-                  |                    | server.addLocation()     |
-                  |                    +-----------+--------------+
-                  |                                |
-                  +---------------+----------------+
-                                  |
-                                  v
-                         +------------------+
-                         | config.addServer |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         |      Config      |
-                         +--------+---------+
-                                  |
-                                  v
-                         +------------------+
-                         | Config::validate |
-                         +--------+---------+
-                                  |
-                                  v
-                      +------------------------+
-                      |ServerConfig::validate()|
-                      +-----------+------------+
-                                  |
-                                  v
-                    +----------------------------+
-                    |LocationConfig::validate()  |
-                    +-------------+--------------+
-                                  |
-                                  v
-                         +------------------+
-                         | Validation OK?   |
-                         +----+--------+----+
-                              |        |
-                            no|        |yes
-                              v        v
-                    +-------------+  +----------------------+
-                    | throw error |  | Valid Config object  |
-                    +-------------+  +----------+-----------+
-                                              |
-                                              v
-                                    +----------------------+
-                                    | Access via getters   |
-                                    +----------+-----------+
-                                              |
-                                              v
-                                    +----------------------+
-                                    |   Webserv runtime    |
-                                    +----------------------+
+```mermaid
+flowchart TD
+    Create["Config(filename)"] --> Parser["ConfigParser"]
+    Parser --> Read["readFile()"] --> Tokenize["tokenize()"]
+    Tokenize --> ParseConfig["parseConfig()"] --> ParseServer["parseServer()"]
+    ParseServer --> ServerDirective{"Server directive?"}
+    ParseServer --> LocationFound{"location found?"}
+    ServerDirective -->|yes| ParseDirective["parseServerDirective()"]
+    ParseDirective --> ServerHandlers["_serverHandlers map"]
+    ServerHandlers --> FillServer["Fill ServerConfig"]
+    LocationFound -->|yes| ParseLocation["parseLocation()"]
+    ParseLocation --> CreateLocation["LocationConfig created"]
+    CreateLocation --> LocationDirective["parseLocationDirective()"]
+    LocationDirective --> LocationHandlers["_locationHandlers map"]
+    LocationHandlers --> FillLocation["Fill LocationConfig"]
+    FillLocation --> AddLocation["server.addLocation()"]
+    FillServer --> AddServer["config.addServer()"]
+    AddLocation --> AddServer
+    AddServer --> Config["Config"] --> ValidateConfig["Config::validate()"]
+    ValidateConfig --> ValidateServer["ServerConfig::validate()"]
+    ValidateServer --> ValidateLocation["LocationConfig::validate()"]
+    ValidateLocation --> Valid{"Validation OK?"}
+    Valid -->|no| Error["throw error"]
+    Valid -->|yes| Ready["Valid Config object"]
+    Ready --> Getters["Access via getters"] --> Runtime["Webserv runtime"]
 ```
 
 ## Summary
 
-```text
-Config file
-    ↓
-Read
-    ↓
-Tokenize
-    ↓
-Parse
-    ↓
-Build objects
-    ↓
-Validate
-    ↓
-Ready-to-use Config object
+```mermaid
+flowchart TD
+    File["Config file"] --> Read["Read"] --> Tokenize["Tokenize"]
+    Tokenize --> Parse["Parse"] --> Build["Build objects"]
+    Build --> Validate["Validate"] --> Ready["Ready-to-use Config object"]
 ```

@@ -16,16 +16,11 @@ The parser then consumes only the bytes that belong to the current HTTP request.
 
 This separation is important:
 
-```text
-Socket / recv()
-      ↓
-Client buffer
-      ↓
-HttpParser
-      ↓
-HttpRequest
-      ↓
-Routing / Response / CGI
+```mermaid
+flowchart TD
+    Socket["Socket / recv()"] --> Buffer["Client buffer"]
+    Buffer --> Parser["HttpParser"] --> Request["HttpRequest"]
+    Request --> Response["Routing / Response / CGI"]
 ```
 
 So the parser is responsible only for understanding the HTTP message structure.
@@ -199,10 +194,9 @@ queryString = id=10
 
 After successful parsing:
 
-```text
-REQUEST_LINE
-      ↓
-HEADERS
+```mermaid
+flowchart LR
+    RequestLine["REQUEST_LINE"] --> Headers["HEADERS"]
 ```
 
 The current parser explicitly performs these request-line checks before moving to `HEADERS`.
@@ -310,10 +304,9 @@ There is no `Content-Length` and no supported `Transfer-Encoding`.
 
 The parser considers the request complete:
 
-```text
-HEADERS
-   ↓
-COMPLETE
+```mermaid
+flowchart LR
+    Headers["HEADERS"] --> Complete["COMPLETE"]
 ```
 
 ---
@@ -405,16 +398,11 @@ When the next `recv()` provides the remaining bytes, parsing continues.
 
 So the parser behaves like:
 
-```text
-expected = 10
-
-recv 1: 4 bytes
-body = 4
-wait
-
-recv 2: 6 bytes
-body = 10
-COMPLETE
+```mermaid
+flowchart TD
+    Expected["Expected body: 10 bytes"] --> First["recv 1: 4 bytes<br/>body = 4"]
+    First --> Wait["Wait"] --> Second["recv 2: 6 bytes<br/>body = 10"]
+    Second --> Complete["COMPLETE"]
 ```
 
 The current implementation consumes only the remaining body size and leaves extra bytes in the external buffer.
@@ -622,16 +610,10 @@ CHUNK_SIZE
 
 This creates the chunk parsing loop:
 
-```text
-CHUNK_SIZE
-     ↓
-CHUNK_DATA
-     ↓
-CHUNK_SIZE
-     ↓
-CHUNK_DATA
-     ↓
-...
+```mermaid
+flowchart TD
+    Size["CHUNK_SIZE"] -->|nonzero size| Data["CHUNK_DATA"]
+    Data -->|chunk complete| Size
 ```
 
 The implementation also verifies the CRLF after the chunk and rejects malformed data with `400`.
@@ -677,7 +659,18 @@ Once the final empty line is consumed:
 COMPLETE
 ```
 
-The current implementation can also parse trailer-style fields before that final empty line.
+The current implementation validates and discards trailer fields before that
+final empty line. Each nonempty line must have a valid name, colon, and value;
+malformed syntax produces 400. Valid lines are erased without storing them in
+the request or changing its initial headers. There is no trailer map or
+name-based blacklist. Host, Content-Length, and Transfer-Encoding trailer fields
+are ignored after syntax validation, as are all other trailer fields.
+
+An incomplete line remains in the buffer until another receive supplies its
+terminator. After the final empty line, bytes belonging to the next request
+remain untouched. The caller processes the request, resets the parser, and then
+parses the remaining buffer. See [current validation rules and limits](HTTP_REQUEST_MESSAGE_PARSER.md)
+for the complete implementation contract and verified test commands.
 
 ---
 
@@ -716,16 +709,11 @@ This keeps error handling centralized.
 
 Conceptually:
 
-```text
-Malformed request
-      ↓
-set_error(BAD_REQUEST)
-      ↓
-state = ERROR
-      ↓
-parse() stops
-      ↓
-response layer reads error_code
+```mermaid
+flowchart TD
+    Malformed["Malformed request"] --> SetError["set_error(BAD_REQUEST)"]
+    SetError --> State["state = ERROR"] --> Stop["parse() stops"]
+    Stop --> Response["Response layer reads error_code"]
 ```
 
 This is important because the parser itself should not generate the HTTP response.
@@ -764,10 +752,10 @@ There is no complete `\r\n` request line yet.
 
 The parser:
 
-```text
-returns
-keeps REQUEST_LINE state
-waits for another recv()
+```mermaid
+flowchart TD
+    Return["Returns"] --> State["Keeps REQUEST_LINE state"]
+    State --> Wait["Waits for another recv()"]
 ```
 
 No error is generated.
@@ -793,10 +781,10 @@ error_code = 400
 
 So the distinction is:
 
-```text
-not enough bytes
-      !=
-invalid bytes
+```mermaid
+flowchart LR
+    Incomplete["Not enough bytes"] --- Difference["Not the same as"]
+    Difference --- Invalid["Invalid bytes"]
 ```
 
 This distinction is essential for a non-blocking server.
@@ -829,18 +817,20 @@ This means the parser behaves like a consumer of the connection buffer.
 
 Example:
 
-```text
-buffer before:
-
-[HTTP REQUEST 1][HTTP REQUEST 2]
+```mermaid
+flowchart LR
+    subgraph Before["Buffer before"]
+        Request1["HTTP REQUEST 1"] ~~~ Request2["HTTP REQUEST 2"]
+    end
 ```
 
 After request 1 is complete:
 
-```text
-buffer after:
-
-[HTTP REQUEST 2]
+```mermaid
+flowchart LR
+    subgraph After["Buffer after"]
+        Request2["HTTP REQUEST 2"]
+    end
 ```
 
 The next request is not lost.
@@ -914,22 +904,12 @@ Whether the server implements that method is a later decision.
 
 So the architecture is:
 
-```text
-HTTP syntax
-    ↓
-HttpParser
-
-route/config decisions
-    ↓
-Router / server logic
-
-filesystem / CGI
-    ↓
-execution layer
-
-HTTP response
-    ↓
-Response generator
+```mermaid
+flowchart LR
+    Syntax["HTTP syntax"] --> Parser["HttpParser"]
+    Config["Route/config decisions"] --> Router["Router / server logic"]
+    Files["Filesystem / CGI"] --> Execution["Execution layer"]
+    HttpResponse["HTTP response"] --> Generator["Response generator"]
 ```
 
 Keeping these responsibilities separate makes the code easier to test and maintain.
@@ -1044,287 +1024,122 @@ Those belong to the routing/response layer.
 
 # 19. Parsing-stage diagram
 
-```text
-                  CLIENT / SOCKET
-                        |
-                        | recv()
-                        v
-              +--------------------+
-              |  Client RX Buffer  |
-              +--------------------+
-                        |
-                        | reference
-                        v
-              +--------------------+
-              | HttpParser::parse  |
-              +--------------------+
-                        |
-                        v
+## Request line and headers
 
-              +====================+
-              |    REQUEST_LINE    |
-              +====================+
-                        |
-              complete CRLF line?
-                   /         \
-                 no           yes
-                 |             |
-                 |             v
-                 |    parse method / target /
-                 |         HTTP version
-                 |             |
-                 |       valid syntax?
-                 |        /        \
-                 |      no          yes
-                 |      |            |
-                 |      v            v
-                 |   +-------+    +=========+
-                 |   | ERROR |    | HEADERS |
-                 |   |  400  |    +=========+
-                 |   +-------+         |
-                 |                     |
-                 +---- wait recv()     v
+```mermaid
+flowchart TD
+    Socket["CLIENT / SOCKET"] -->|recv| Buffer["Client RX Buffer"]
+    Buffer -->|reference| Parse["HttpParser::parse"] --> RequestLine["REQUEST_LINE"]
+    RequestLine --> CompleteLine{"Complete CRLF line?"}
+    CompleteLine -->|no| Wait["Wait for recv()"]
+    CompleteLine -->|yes| Fields["Parse method / target / HTTP version"]
+    Fields --> ValidSyntax{"Valid syntax?"}
+    ValidSyntax -->|no| Error["ERROR 400"]
+    ValidSyntax -->|yes| Version{"Version is HTTP/1.1?"}
+    Version -->|no| Unsupported["ERROR 505"]
+    Version -->|yes| Headers["HEADERS"]
+    Headers --> HeaderLine{"Complete line?"}
+    HeaderLine -->|no| Wait
+    HeaderLine -->|yes| Empty{"Empty header line?"}
+    Empty -->|no| Validate["Validate name/value<br/>Normalize name<br/>Reject duplicate Host"]
+    Validate --> ValidHeader{"Valid header?"}
+    ValidHeader -->|no| Error
+    ValidHeader -->|yes| Headers
+    Empty -->|yes| Host{"Required Host present and valid?"}
+    Host -->|no| Error
+    Host -->|yes| Framing["determine_body_framing()"]
+    Framing -->|no body| Complete["COMPLETE"]
+    Framing -->|Content-Length| Body["BODY_CONTENT_LENGTH"]
+    Framing -->|chunked| Chunk["CHUNK_SIZE"]
+```
 
+## Content-Length body
 
-              +====================+
-              |      HEADERS       |
-              +====================+
-                        |
-                 complete line?
-                   /        \
-                 no          yes
-                 |            |
-                 |            v
-                 |    validate name/value
-                 |    normalize name
-                 |    validate Host
-                 |            |
-                 |       valid header?
-                 |        /       \
-                 |      no         yes
-                 |      |           |
-                 |      v           |
-                 |   +-------+      |
-                 |   | ERROR |      |
-                 |   |  400  |      |
-                 |   +-------+      |
-                 |                  |
-                 +-- wait recv()    |
-                                    |
-                           empty header line?
-                              /       \
-                            no         yes
-                            |           |
-                            +-----------+
-                                        |
-                                        v
-                         +---------------------------+
-                         | determine_body_framing()  |
-                         +---------------------------+
-                            /          |          \
-                           /           |           \
-                          /            |            \
-                    no body       Content-Length    chunked
-                       |               |               |
-                       v               v               v
-                 +----------+   +================+  +=============+
-                 | COMPLETE |   | BODY_CONTENT   |  | CHUNK_SIZE  |
-                 +----------+   +================+  +=============+
+```mermaid
+flowchart TD
+    Body["BODY_CONTENT_LENGTH"] --> Remaining{"Bytes remaining?"}
+    Remaining -->|no| Complete["COMPLETE"]
+    Remaining -->|yes| Consume["Consume available body bytes"]
+    Consume --> Available{"All body bytes received?"}
+    Available -->|no| Wait["Wait for recv()"]
+    Available -->|yes| Complete
+```
 
+## Chunked body loop
 
-        CONTENT-LENGTH BODY
+```mermaid
+flowchart TD
+    Size["CHUNK_SIZE"] --> Line{"Complete size line?"}
+    Line -->|no| Wait["Wait for recv()"]
+    Line -->|yes| Hex["Parse hexadecimal"] --> Valid{"Valid size?"}
+    Valid -->|no| Error["ERROR 400"]
+    Valid -->|yes| Zero{"chunk_size == 0?"}
+    Zero -->|yes| Trailers["CHUNK_TRAILERS"]
+    Zero -->|no| Data["CHUNK_DATA"] --> Consume["Consume chunk bytes"]
+    Consume --> Complete{"Complete chunk?"}
+    Complete -->|no| Wait
+    Complete -->|yes| Expect["Expect CRLF"] --> ValidCRLF{"Valid CRLF?"}
+    ValidCRLF -->|no| Error
+    ValidCRLF -->|yes| Size
+```
 
-              +======================+
-              | BODY_CONTENT_LENGTH  |
-              +======================+
-                        |
-                  bytes remaining?
-                    /       \
-                  yes        no
-                  |           |
-                  v           v
-            consume available  +----------+
-            body bytes         | COMPLETE |
-                  |             +----------+
-                  |
-          all bytes available?
-              /       \
-            no         yes
-            |           |
-            v           v
-       wait recv()   COMPLETE
+## Maximum body size
 
+```mermaid
+flowchart TD
+    Length["Content-Length body"] --> Announced{"Announced size exceeds max?"}
+    Announced -->|yes| Error["ERROR 413"]
+    Announced -->|no| Continue["Continue"]
+    Chunked["Chunked body"] --> Decoded{"Would next append exceed max?"}
+    Decoded -->|yes| Error
+    Decoded -->|no| Append["Append next bytes"] --> Continue
+```
 
-             CHUNKED BODY LOOP
+## Final chunk
 
-              +=============+
-              | CHUNK_SIZE  |
-              +=============+
-                     |
-             complete size line?
-                /          \
-              no            yes
-              |              |
-              v              v
-          wait recv()   parse hexadecimal
-                             |
-                         valid size?
-                          /      \
-                        no        yes
-                        |          |
-                        v          |
-                    +-------+      |
-                    | ERROR |      |
-                    |  400  |      |
-                    +-------+      |
-                                   |
-                         chunk_size == 0?
-                           /          \
-                         yes           no
-                         |              |
-                         v              v
-                 +================+  +============+
-                 | CHUNK_TRAILERS |  | CHUNK_DATA |
-                 +================+  +============+
-                                         |
-                                  consume chunk bytes
-                                         |
-                                 complete chunk?
-                                   /         \
-                                 no           yes
-                                 |             |
-                                 v             v
-                            wait recv()    expect CRLF
-                                               |
-                                         valid CRLF?
-                                          /      \
-                                        no        yes
-                                        |          |
-                                        v          |
-                                     +-------+     |
-                                     | ERROR |     |
-                                     |  400  |     |
-                                     +-------+     |
-                                                   |
-                                                   v
-                                             CHUNK_SIZE
-                                                   ^
-                                                   |
-                                            loop repeats
+```mermaid
+flowchart TD
+    Zero["chunk_size == 0"] --> Trailers["CHUNK_TRAILERS"]
+    Trailers --> Parse{"Complete CRLF line available?"}
+    Parse -->|no| Wait["Wait for recv()"]
+    Parse -->|yes| Empty{"Empty line?"}
+    Empty -->|no| Valid{"Valid trailer syntax?"}
+    Valid -->|no| Error["ERROR 400"]
+    Valid -->|yes| Discard["Erase line without storing"] --> Parse
+    Empty -->|yes| Complete["Consume final CRLF; COMPLETE"]
+```
 
+## Global error flow
 
-             MAX BODY SIZE CHECK
+```mermaid
+flowchart TD
+    Malformed["Any parsing function detects malformed input"]
+    Malformed --> SetError["set_error(code)"]
+    SetError --> Code["error_code = X"]
+    SetError --> State["state = ERROR"]
+    Code --> Stop["parse() stops"]
+    State --> Stop
+    Stop --> Response["Response layer reads error"]
+    Response --> BadRequest["400<br/>Bad Request"]
+    Response --> TooLarge["413<br/>Too Large"]
+    Response --> Version["505<br/>Unsupported HTTP Version"]
+```
 
-       Content-Length body
-               |
-       announced size > max?
-           /          \
-         yes           no
-         |              |
-         v              v
-   +-------------+    continue
-   | ERROR 413   |
-   +-------------+
+## Main parse loop
 
-
-       Chunked body
-            |
-      append next bytes
-            |
-      decoded body > max?
-          /         \
-        yes          no
-        |             |
-        v             v
-   +-------------+  continue
-   | ERROR 413   |
-   +-------------+
-
-
-             FINAL CHUNK
-
-              chunk_size == 0
-                     |
-                     v
-              +================+
-              | CHUNK_TRAILERS |
-              +================+
-                     |
-              parse until empty
-                 CRLF line
-                     |
-             valid trailer data?
-                /          \
-              no            yes
-              |              |
-              v              v
-          +-------+      final empty line
-          | ERROR |            |
-          |  400  |            v
-          +-------+       +----------+
-                          | COMPLETE |
-                          +----------+
-
-
-             GLOBAL ERROR FLOW
-
-        Any parsing function detects
-             malformed input
-                    |
-                    v
-          +-------------------+
-          | set_error(code)   |
-          +-------------------+
-             |             |
-             v             v
-      error_code = X   state = ERROR
-             \             /
-              \           /
-               v         v
-             parse() stops
-                    |
-                    v
-             Response layer
-              reads error
-                    |
-          +---------+---------+
-          |         |         |
-          v         v         v
-        400       413       505
-     Bad Request  Too Large  Unsupported
-                           HTTP Version
-
-
-             MAIN PARSE LOOP
-
-              +----------------+
-              |    parse()     |
-              +----------------+
-                      |
-                      v
-             while state !=
-          COMPLETE && state != ERROR
-                      |
-                      v
-                inspect state
-                      |
-         +------------+-------------+
-         |            |             |
-         v            v             v
-   REQUEST_LINE    HEADERS       BODY/CHUNK
-         |            |             |
-         v            v             v
-   corresponding parsing function
-         |            |             |
-         +------------+-------------+
-                      |
-            +---------+---------+
-            |         |         |
-            v         v         v
-       need data   success    ERROR
-            |         |         |
-            v         v         v
-          return   next state  stop
-                      |
-                      +-------> loop again
+```mermaid
+flowchart TD
+    Parse["parse()"] --> Active{"State is neither COMPLETE nor ERROR?"}
+    Active -->|no| Stop["Stop"]
+    Active -->|yes| Inspect{"Inspect state"}
+    Inspect --> RequestLine["REQUEST_LINE"]
+    Inspect --> Headers["HEADERS"]
+    Inspect --> Body["BODY / CHUNK"]
+    RequestLine --> Function["Corresponding parsing function"]
+    Headers --> Function
+    Body --> Function
+    Function --> Result{"Result"}
+    Result -->|need data| Return["Return"]
+    Result -->|success| Next["Next state"] --> Active
+    Result -->|ERROR| Stop
 ```
