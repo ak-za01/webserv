@@ -21,10 +21,12 @@ class LocationConfig
 
 		std::map<std::string, std::string>	_cgi;
 
+		bool	validLocationPath(const std::string& path) const;
 		void	validateMethods() const;
 		void	validateReturn() const;
 		void	validateUpload() const;
 		void	validateCgi() const;
+		void	validateIndex() const;
 
 	public:
 		LocationConfig();
@@ -64,7 +66,8 @@ class	ServerConfig
 	private:
 		int							_port;
 		std::string					_host;
-		std::string					_serverName;
+		uint32_t					_ip;
+		// std::string					_serverName;
 		size_t						_clientMaxBodySize;
 
 		std::map<int, std::string>	_errorPages;
@@ -75,19 +78,22 @@ class	ServerConfig
 		~ServerConfig();
 
 		void		validateLocations() const;
+		void		validateErrorPages() const;
 		void		validate() const;
 
 		int									getPort() const;
+		uint32_t							getIp() const;
 		const std::string&					getHost() const;
-		const std::string&					getServerName() const;
+		// const std::string&					getServerName() const;
 		size_t								getClientMaxBodySize() const;
 		const std::map<int, std::string>&	getErrorPages() const;
 		const std::vector<LocationConfig>&	getLocations() const;
 
-
+		
 		void	setPort(int port);
+		void	setIp(uint32_t ip);
 		void	setHost(const std::string& host);
-		void	setServerName(const std::string& name);
+		// void	setServerName(const std::string& name);
 		void	setClientMaxBodySize(size_t size);
 		void	addErrorPage(int code, const std::string& path);
 		void	addLocation(const LocationConfig& location);
