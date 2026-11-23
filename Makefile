@@ -6,11 +6,11 @@ CXXFLAGS = -Wall -Wextra -Werror -std=c++98
 
 SRCS    = main.cpp src/http/config.cpp src/http/configParser.cpp\
 		  src/http/http.cpp src/http/http_helper.cpp\
-		  src/http/response.cpp
+		  src/http/response.cpp src/http/session.cpp
 OBJS    = $(SRCS:.cpp=.o)
 
 HEADERS = inc/http/config.hpp inc/http/configParser.hpp inc/http/http.hpp\
-		  inc/http/response.hpp
+		  inc/http/response.hpp inc/http/session.hpp
 
 TEST_SRC = tests/http_response_test.cpp
 RESPONSE_SRCS = src/http/response.cpp
