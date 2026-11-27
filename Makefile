@@ -22,6 +22,9 @@ PARSER_SRCS = src/http/http.cpp src/http/http_helper.cpp
 PARSER_TEST_BIN = tests/http_chunk_edges
 PARSER_SANITIZE_BIN = tests/http_chunk_edges_sanitize
 
+DEV3_TEST_BIN = tests/dev3_feedback_test
+DEV3_TEST_SRCS = tests/dev3_feedback_test.cpp $(PARSER_SRCS) src/http/config.cpp src/http/configParser.cpp
+
 all: $(NAME)
 
 $(NAME): $(OBJS)
@@ -31,7 +34,7 @@ $(NAME): $(OBJS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(TEST_BIN) $(SANITIZE_BIN) $(PARSER_TEST_BIN) $(PARSER_SANITIZE_BIN)
+	rm -f $(OBJS) $(TEST_BIN) $(SANITIZE_BIN) $(PARSER_TEST_BIN) $(PARSER_SANITIZE_BIN) $(DEV3_TEST_BIN)
 
 fclean: clean
 	rm -f $(NAME)
@@ -62,4 +65,10 @@ $(PARSER_SANITIZE_BIN): $(PARSER_TEST_SRC) $(PARSER_SRCS) inc/http/http.hpp
 test-parser-sanitize: $(PARSER_SANITIZE_BIN)
 	./$(PARSER_SANITIZE_BIN)
 
-.PHONY: all clean fclean re test test-sanitize test-parser test-parser-sanitize
+$(DEV3_TEST_BIN): $(DEV3_TEST_SRCS) inc/http/http.hpp inc/http/config.hpp inc/http/configParser.hpp
+	$(CXX) $(CXXFLAGS) $(DEV3_TEST_SRCS) -o $@
+
+test-dev3: $(DEV3_TEST_BIN)
+	./$(DEV3_TEST_BIN)
+
+.PHONY: all clean fclean re test test-sanitize test-parser test-parser-sanitize test-dev3

@@ -135,7 +135,7 @@ int main(int ac, char **av)
 	{
 		Config config(av[1]);
 		std::cout << "CONFIG VALID" << std::endl;
-		printConfig(config);
+		// printConfig(config);
 	}
 	catch (const std::exception& e)
 	{

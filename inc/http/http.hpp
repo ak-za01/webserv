@@ -21,6 +21,9 @@ struct HttpRequest
 
 	std::string							host;
 	std::string							port;
+	int									localPort;
+
+	HttpRequest() : localPort(0) {}
 };
 
 class HttpParser

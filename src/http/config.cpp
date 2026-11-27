@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <set>
-#include <stdint.h>
+#include <cctype>
 
 static bool	hasDot(const std::string& path){
 	size_t		start;
@@ -54,6 +54,23 @@ void	LocationConfig::validateReturn() const{
 		throw std::runtime_error("Invalid redirect status code");
 	if (_returnTarget.empty())
 		throw std::runtime_error("Redirect target cannot be empty");
+	size_t	start;
+	for (size_t i = 0; i < _returnTarget.size(); i++){
+		if (_returnTarget[i] == '\r' || _returnTarget[i] == '\n')
+			throw std::runtime_error("Unsafe redirect target");
+	}
+	if (_returnTarget.compare(0, 7, "http://") == 0)
+		start = 7;
+	else if (_returnTarget.compare(0, 8, "https://") == 0)
+		start = 8;
+	else
+		return;
+	if (start >= _returnTarget.size()
+		|| _returnTarget[start] == '/'
+		|| _returnTarget[start] == '?'
+		|| _returnTarget[start] == '#'
+		|| _returnTarget[start] == ':')
+		throw std::runtime_error("Invalid absolute redirect URL");
 }
 
 void	LocationConfig::validateUpload() const{
@@ -77,6 +94,8 @@ void	LocationConfig::validateCgi() const{
 			throw std::runtime_error("CGI extension cannot contain multiple dots");
 		if (it->second.empty())
 			throw std::runtime_error("CGI interpreter cannot be empty");
+		if (it->second[0] != '/')
+			throw std::runtime_error("CGI interpreter must be an absolute path");
 		if (hasDot(it->second))
 			throw std::runtime_error("CGI interpreter cannot contain dot segments");
 		it++;

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <stdint.h>
 
 class LocationConfig
 {
@@ -66,6 +67,8 @@ class LocationConfig
 		void	setHas_max_body(bool fg);
 
 		void	addCgi(const std::string& extension, const std::string& interpreter);
+		
+		std::string	to_lower(const std::string& str) const;
 };
 
 class	ServerConfig
@@ -120,4 +123,3 @@ class Config
 		void		addServer(const ServerConfig& server);
 		void		validate();
 };
-

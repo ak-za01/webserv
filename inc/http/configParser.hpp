@@ -52,6 +52,7 @@ class ConfigParser
 
 
 		bool		hasMoreTokens() const;
+		bool		hasValue() const;
 		std::string	currentToken() const;
 		void		advance();
 		void		expect(const std::string& token);

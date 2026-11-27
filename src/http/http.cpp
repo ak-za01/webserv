@@ -98,7 +98,7 @@ bool	HttpParser::parse_headers(std::string& buffer){
 			return set_error(BAD_REQUEST);
 		}
 		name = to_lower(name);
-		if (name == "host" && request.headers.find(name) != request.headers.end()){
+		if ((name == "host" || name == "content-type") && request.headers.find(name) != request.headers.end()){
 			return set_error(BAD_REQUEST);
 		}
 		if (request.headers.find(name) == request.headers.end())
@@ -181,6 +181,10 @@ bool	HttpParser::parse_chunk_size(std::string& buffer){
 	if (!parse_hex_size(line, chunk_size)){
 		return set_error(BAD_REQUEST);
 	}
+	if (request.body.size() > max_body_size)
+		return set_error(CONTENT_TOO_LARGE);
+	if (chunk_size > max_body_size - request.body.size())
+		return set_error(CONTENT_TOO_LARGE);
 	buffer.erase(0, end + 2);
 	chunk_received = 0;
 	if (chunk_size == 0)
