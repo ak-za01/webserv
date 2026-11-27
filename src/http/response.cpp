@@ -116,7 +116,7 @@ std::string HttpResponseBuilder::read_body_fd(int body_fd, size_t m_size) const{
 void	HttpResponseBuilder::set_cookie(HttpResponse& response, const std::string& name, const std::string& value) const{
 	if (name.empty())
 		return;
-	response.headers["Set-Cookie"] = name + "=" + value + "; Path=/";
+	response.headers["Set-Cookie"] = name + "=" + value + "; Path=/; HttpOnly";
 }
 
 

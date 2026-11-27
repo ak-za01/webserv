@@ -19,6 +19,7 @@ ConfigParser::ConfigParser(const std::string& filename)
 	_locationHandlers["upload_enable"] = &ConfigParser::parseUploadEnable;
 	_locationHandlers["upload_store"] = &ConfigParser::parseUploadStore;
 	_locationHandlers["return"] = &ConfigParser::parseReturn;
+	_locationHandlers["client_max_body_size"] = &ConfigParser::parseClientMaxBodySize;
 	_locationHandlers["cgi_ext"] = &ConfigParser::parseCgiExt;
 	
 	//////////
@@ -120,6 +121,17 @@ void	ConfigParser::parseReturn(LocationConfig& location){
 	if (!hasMoreTokens() || currentToken() == ";")
 		throw std::runtime_error("Expected return target");
 	location.setReturnTarget(currentToken());
+	advance();
+	expect(";");
+}
+
+void	ConfigParser::parseClientMaxBodySize(LocationConfig& location){
+	expect("client_max_body_size");
+	if (!hasMoreTokens() || currentToken() == ";")
+		throw std::runtime_error("Expected client max body size");
+	size_t	size = parseSize(currentToken());
+	location.setClientMaxBodySize(size);
+	location.setHas_max_body(true);
 	advance();
 	expect(";");
 }
@@ -433,6 +445,7 @@ void	ConfigParser::parseServer(Config& config){
 	if (!hasMoreTokens())
 		throw std::runtime_error("Unclosed server block");
 	expect("}");
+	server.applyLocationDefaults();
 	config.addServer(server);
 }
 

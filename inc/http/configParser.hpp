@@ -47,6 +47,7 @@ class ConfigParser
 		void		parseUploadEnable(LocationConfig& location);
 		void		parseUploadStore(LocationConfig& location);
 		void		parseReturn(LocationConfig& location);
+		void		parseClientMaxBodySize(LocationConfig& server);
 		void		parseCgiExt(LocationConfig& location);
 
 

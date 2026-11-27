@@ -5,6 +5,42 @@ sessionManager::sessionManager() {
 }
 sessionManager::~sessionManager() {}
 
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdexcept>
+
+std::string	f_generate_session_id()
+{
+	unsigned char	buffer[16];
+	const char		hex[] = "0123456789abcdef";
+	std::string		id;
+	size_t			total;
+	ssize_t			bytes;
+	int				fd;
+
+	fd = open("/dev/urandom", O_RDONLY);
+	if (fd < 0)
+		return "";
+	total = 0;
+	while (total < sizeof(buffer))
+	{
+		bytes = read(fd, buffer + total, sizeof(buffer) - total);
+		if (bytes <= 0)
+		{
+			close(fd);
+			return "";
+		}
+		total += static_cast<size_t>(bytes);
+	}
+	close(fd);
+	for (size_t i = 0; i < sizeof(buffer); i++)
+	{
+		id += hex[(buffer[i] >> 4) & 0x0F];
+		id += hex[buffer[i] & 0x0F];
+	}
+	return id;
+}
+
 std::string	sessionManager::generateSessionId(){
 	std::stringstream	ss;
 	const char			hex[] = "0123456789abcdef";
