@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141414">
+  <meta name="description" content="Enter the Webserv server room to explore the project, test HTTP requests, and inspect a live session.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/intro/intro.css">
+  <title>Server room · 42 Webserv</title>
+  <script type="importmap">
+    {"imports": {"three": "/intro/vendor/three.module.min.js"}}
+  </script>
+  <script type="module" src="/intro/intro.js"></script>
+  <noscript><meta http-equiv="refresh" content="0; url=/console.html"></noscript>
+</head>
+<body>
+  <main id="experience" class="experience" data-state="loading" data-screen="monitor" aria-label="Webserv server room">
+    <canvas id="room" class="room" aria-hidden="true"></canvas>
+    <button id="enter" class="screen-trigger" type="button" hidden>Zoom in on the Project monitor</button>
+
+    <div id="screen" class="screen" hidden inert>
+      <div id="display" class="display">
+        <iframe id="tester" title="Webserv site" src="/console.html"></iframe>
+      </div>
+    </div>
+
+    <div class="screen monitor-brand" data-monitor="monitor" aria-hidden="true" hidden>
+      <div class="monitor-brand-surface">
+        <div class="monitor-brand-art">
+          <div class="monitor-wordmark">
+            <span>WEBSERV</span>
+            <img src="/assets/1337.png" alt="" width="447" height="447">
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="screen monitor-brand" data-monitor="crt" aria-hidden="true" hidden>
+      <div class="monitor-brand-surface">
+        <div class="monitor-brand-art"><img src="/assets/request-tester-logo.png" alt="" width="225" height="225"></div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

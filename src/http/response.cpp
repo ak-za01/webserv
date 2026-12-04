@@ -3,16 +3,30 @@
 HttpResponseBuilder::HttpResponseBuilder() {
 	status_message[200] = "OK";
 	status_message[201] = "Created";
+	status_message[202] = "Accepted";
+	status_message[307] = "Temporary Redirect";
 	status_message[204] = "No Content";
 	status_message[301] = "Moved Permanently";
 	status_message[302] = "Found";
+	status_message[303] = "See Other";
 	status_message[400] = "Bad Request";
+	status_message[401] = "Unauthorized";
 	status_message[403] = "Forbidden";
 	status_message[404] = "Not Found";
 	status_message[405] = "Method Not Allowed";
+	status_message[408] = "Request Timeout";
+	status_message[409] = "Conflict";
+	status_message[411] = "Length Required";
 	status_message[413] = "Content Too Large";
+	status_message[414] = "URI Too Long";
+	status_message[415] = "Unsupported Media Type";
+	status_message[417] = "Expectation Failed";
+	status_message[431] = "Request Header Fields Too Large";
 	status_message[500] = "Internal Server Error";
 	status_message[501] = "Not Implemented";
+	status_message[502] = "Bad Gateway";
+	status_message[503] = "Service Unavailable";
+	status_message[504] = "Gateway Timeout";
 	status_message[505] = "HTTP Version Not Supported";
 }
 
@@ -113,35 +127,30 @@ std::string HttpResponseBuilder::read_body_fd(int body_fd, size_t m_size) const{
 	return result;
 }
 
-void	HttpResponseBuilder::set_cookie(HttpResponse& response, const std::string& name, const std::string& value) const{
-	if (name.empty())
-		return;
-	response.headers["Set-Cookie"] = name + "=" + value + "; Path=/; HttpOnly";
-}
-
-
-std::string HttpResponseBuilder::build(HttpResponse& response)
+void HttpResponseBuilder::build(HttpResponse& response)
 {
-	std::string         result;
 	std::stringstream   ss;
 	std::map<std::string, std::string>::const_iterator  it;
-	const size_t MAX_INLINE_BODY = 1024 * 1024;
 
+	response.responc.clear();
+	
 	ss.imbue(std::locale::classic());
 	if (status_message.find(response.status_code) == status_message.end())
 		response.status_code = 500;
-	result += "HTTP/1.1 ";
+	response.responc += "HTTP/1.1 ";
 	ss << response.status_code;
-	result += ss.str();
-	result += " ";
-	result += gen_phrase(response.status_code);
-	result += "\r\n";
+	response.responc += ss.str();
+	response.responc += " ";
+	response.responc += gen_phrase(response.status_code);
+	response.responc += "\r\n";
 
 	ss.str("");
 	ss.clear();
 	erase_header(response, "transfer-encoding");
 	if (response.status_code == 204){
 		response.body.clear();
+		if(response.body_fd!=-1)
+			close(response.body_fd);
 		response.body_fd = -1;
 		response.body_size = 0;
 		erase_header(response, "content-length");
@@ -157,16 +166,25 @@ std::string HttpResponseBuilder::build(HttpResponse& response)
 	for (it = response.headers.begin(); it != response.headers.end(); it++){
 		if (!valid_header_name(it->first) || !valid_header_value(it->second))
 			continue;
-		result += it->first;
-		result += ": ";
-		result += it->second;
-		result += "\r\n";
+		response.responc += it->first;
+		response.responc += ": ";
+		response.responc += it->second;
+		response.responc += "\r\n";
 	}
-	result += "\r\n";
-	if (response.body_fd == -1)
-		result += response.body;
-	else if (response.body_size <= MAX_INLINE_BODY)
-		result += read_body_fd(response.body_fd, MAX_INLINE_BODY);
 
-	return result;
+    // Set-Cookie headers
+    for (size_t i = 0; i < response.set_cookies.size(); i++){
+        if (!valid_header_value(response.set_cookies[i]))
+            continue;
+        response.responc += "Set-Cookie: ";
+        response.responc += response.set_cookies[i];
+        response.responc += "\r\n";
+    }
+	
+	response.responc += "\r\n";
+	if (response.body_fd == -1)
+	{
+		response.responc += response.body;
+		std::string().swap(response.body);		
+	}
 }

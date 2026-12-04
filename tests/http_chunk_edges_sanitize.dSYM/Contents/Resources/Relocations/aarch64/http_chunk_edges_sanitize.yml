@@ -1,5 +1,0 @@
----
-triple:          'arm64-apple-darwin'
-binary-path:     'tests/http_chunk_edges_sanitize'
-relocations:     []
-...

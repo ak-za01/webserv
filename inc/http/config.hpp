@@ -1,12 +1,11 @@
 #pragma once
 
-#include <string>
-#include <vector>
-#include <map>
-#include <stdint.h>
+#include "../main.hpp"
 
 class LocationConfig
 {
+	friend class Execution;
+
 	private:
 		std::string					_path;
 		std::vector<std::string>	_methods;
@@ -73,11 +72,12 @@ class LocationConfig
 
 class	ServerConfig
 {
+	friend class Execution;
+
 	private:
 		int							_port;
 		std::string					_host;
 		uint32_t					_ip;
-		// std::string					_serverName;
 		size_t						_clientMaxBodySize;
 
 		std::map<int, std::string>	_errorPages;
@@ -95,23 +95,24 @@ class	ServerConfig
 		int									getPort() const;
 		uint32_t							getIp() const;
 		const std::string&					getHost() const;
-		// const std::string&					getServerName() const;
 		size_t								getClientMaxBodySize() const;
 		const std::map<int, std::string>&	getErrorPages() const;
 		const std::vector<LocationConfig>&	getLocations() const;
 
-		
+
 		void	setPort(int port);
 		void	setIp(uint32_t ip);
 		void	setHost(const std::string& host);
-		// void	setServerName(const std::string& name);
 		void	setClientMaxBodySize(size_t size);
 		void	addErrorPage(int code, const std::string& path);
 		void	addLocation(const LocationConfig& location);
 };
 
+
 class Config
 {
+	friend class Execution;
+
 	private:
 		std::vector<ServerConfig>	_servers;
 	public:

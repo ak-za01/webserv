@@ -1,93 +1,94 @@
 #include "../../inc/http/session.hpp"
 
-sessionManager::sessionManager() {
+sessionManager::sessionManager()
+{
 	std::srand(std::time(NULL));
 }
-sessionManager::~sessionManager() {}
 
-#include <fcntl.h>
-#include <unistd.h>
-#include <stdexcept>
-
-std::string	f_generate_session_id()
+sessionManager::~sessionManager() 
 {
-	unsigned char	buffer[16];
-	const char		hex[] = "0123456789abcdef";
-	std::string		id;
-	size_t			total;
-	ssize_t			bytes;
-	int				fd;
+}
 
-	fd = open("/dev/urandom", O_RDONLY);
-	if (fd < 0)
-		return "";
-	total = 0;
-	while (total < sizeof(buffer))
-	{
-		bytes = read(fd, buffer + total, sizeof(buffer) - total);
-		if (bytes <= 0)
-		{
-			close(fd);
-			return "";
-		}
-		total += static_cast<size_t>(bytes);
-	}
-	close(fd);
-	for (size_t i = 0; i < sizeof(buffer); i++)
-	{
-		id += hex[(buffer[i] >> 4) & 0x0F];
-		id += hex[buffer[i] & 0x0F];
-	}
-	return id;
+double sessionManager::get_time(){
+  timeval tv;
+
+  gettimeofday(&tv, NULL);
+
+  return ((double)tv.tv_sec * 1000.0) + ((double)tv.tv_usec / 1000.0);
 }
 
 std::string	sessionManager::generateSessionId(){
-	std::stringstream	ss;
-	const char			hex[] = "0123456789abcdef";
+
 	std::string			id;
+	const char			hex[] = "0123456789abcdef";
 
 	while (true)
 	{
-		ss.str("");
-		ss.clear();
-		for (int i = 0; i < 32; i++)
-			ss << hex[std::rand() % 16];
-		id = ss.str();
-		if (sessions.find(id) == sessions.end())
+        id.clear(); // case of a mathing one , so we can genret a new one
+		
+        for (int i = 0; i < 32; i++)
+			id += hex[std::rand() % 16];
+
+		if (ss_total.find(id) == ss_total.end())
 			return id;
 	}
 }
 
 Session&	sessionManager::createSession(){
-	Session		session;
-	std::string	id;
 
-	id = generateSessionId();
-	session.id = id;
-	sessions[id] = session;
-	return sessions[id];
+	Session		ss;
+
+	ss.id = generateSessionId();
+    ss.visits=0;
+    ss.last_activity=get_time();
+
+	ss_total[ss.id] = ss;
+
+	return ss_total[ss.id];
 }
 
-Session*	sessionManager::findSession(const std::string& id){
-	std::map<std::string, Session>::iterator	it;
+Session*	sessionManager::findSession(const std::string& id)
+{
+	std::map<std::string, Session>::iterator  it = ss_total.find(id);
 
-	it = sessions.find(id);
-	if (it == sessions.end())
+	if (it == ss_total.end())
 		return NULL;
+
+    double t=get_time();
+    if(t -it->second.last_activity >= SS_TIMEOUT)
+    {
+        ss_total.erase(it);
+        return NULL;
+    }
+     it->second.last_activity= t;
+
+
 	return &it->second;
 }
 
-Session&	sessionManager::retreiveSession(const HttpRequest& request, bool& created){
-	std::map<std::string, std::string>::const_iterator	it;
-	Session*										session;
+bool	sessionManager::deletSession(const std::string& id)
+{
+	std::map<std::string, Session>::iterator  it = ss_total.find(id);
 
-	created = false;
-	it = request.cookies.find("session_id");
-	if (it != request.cookies.end() && !it->second.empty()){
-		session = findSession(it->second);
-		if (session != NULL)
-			return *session;
-	}
-	created = true;
-	return createSession();
+	if (it != ss_total.end())
+	{
+        ss_total.erase(it);
+        return true;
+    }
+
+    return false;
+}
+
+void	sessionManager::cleanSession()
+{
+    double t = get_time();
+    std::map<std::string, Session>::iterator  it = ss_total.begin();
+    
+    while(it != ss_total.end())
+    {
+        if(t -it->second.last_activity >= SS_TIMEOUT)
+            ss_total.erase(it++);
+        else
+            it++;
+    }
 }

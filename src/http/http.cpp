@@ -12,6 +12,10 @@ const HttpRequest&	HttpParser::get_request() const{
 	return request;
 }
 
+void HttpParser::setMaxBodySize(size_t max_body){
+	max_body_size = max_body;
+}
+
 bool	HttpParser::parse_request_line(std::string& buffer){
 	size_t		end;
 	size_t		space1;
@@ -77,7 +81,6 @@ bool	HttpParser::parse_headers(std::string& buffer){
 			if (!validate_request_headers()){
 				return set_error(BAD_REQUEST);
 			}
-			parse_cookies();
 			buffer.erase(0, 2);
 			return determine_body_framing();
 		}
@@ -98,7 +101,7 @@ bool	HttpParser::parse_headers(std::string& buffer){
 			return set_error(BAD_REQUEST);
 		}
 		name = to_lower(name);
-		if ((name == "host" || name == "content-type") && request.headers.find(name) != request.headers.end()){
+		if (name == "host" && request.headers.find(name) != request.headers.end()){
 			return set_error(BAD_REQUEST);
 		}
 		if (request.headers.find(name) == request.headers.end())
@@ -108,36 +111,6 @@ bool	HttpParser::parse_headers(std::string& buffer){
 		else
 			request.headers[name] += "," + value;
 		buffer.erase(0, end + 2);
-	}
-}
-
-void	HttpParser::parse_cookies(){
-	std::map<std::string, std::string>::const_iterator	it;
-	size_t												start;
-	size_t												end;
-	size_t												equal;
-	std::string											part;
-	std::string											name;
-	std::string											value;
-
-	it = request.headers.find("cookie");
-	if (it == request.headers.end())
-		return;
-	start = 0;
-	while (start < it->second.size())
-	{
-		end = it->second.find(";", start);
-		if (end == std::string::npos)
-			end = it->second.size();
-		part = trim_ows(it->second.substr(start, end - start));
-		equal = part.find('=');
-		if (equal != std::string::npos){
-			name = trim_ows(part.substr(0, equal));
-			value = trim_ows(part.substr(equal + 1));
-			if (!name.empty())
-				request.cookies[name] = value;
-		}
-		start = end + 1;
 	}
 }
 

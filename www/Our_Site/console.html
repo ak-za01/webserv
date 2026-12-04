@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141414">
+  <link rel="icon" href="data:,">
+  <title>Webserv</title>
+  <script>
+    const themeCookie = "webserv-theme";
+    document.documentElement.dataset.theme = document.cookie.split(/;\s*/)
+      .includes(themeCookie + "=cream") ? "cream" : "dark";
+  </script>
+  <style>
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/jetbrains-mono.woff2") format("woff2");
+      font-weight: 400 700;
+      font-display: swap;
+    }
+
+    :root {
+      color-scheme: dark;
+      --background: #141414;
+      --border: #41423a;
+      --text: #f7f7f7;
+      --emphasis: #ece2d2;
+      --accent: #ed7d27;
+      --accent-dark: #d9641e;
+      --surface: color-mix(in srgb, var(--border) 34%, var(--background));
+      --field: color-mix(in srgb, var(--border) 13%, var(--background));
+      --muted: color-mix(in srgb, var(--emphasis) 78%, var(--border));
+      --control-border: color-mix(in srgb, var(--border) 70%, var(--emphasis));
+      --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      --gutter: clamp(1rem, 4vw, 3rem);
+      font: 100%/1.55 var(--mono);
+      color: var(--text);
+      background: var(--background);
+    }
+
+    :root[data-theme="cream"] {
+      color-scheme: light;
+      --background: #fbf7ee;
+      --border: #d5c9b8;
+      --text: #221b16;
+      --emphasis: #3b2a20;
+      --accent: #9e4017;
+      --accent-dark: #803210;
+      --muted: #665447;
+      --control-border: #8c775f;
+    }
+
+    :root, .display-scroll body { scrollbar-width: none; }
+    :root::-webkit-scrollbar, .display-scroll body::-webkit-scrollbar { display: none; }
+
+    :root.display-scroll { overflow: hidden; }
+
+    .display-scroll body {
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { display: flex; min-height: 100vh; flex-direction: column; margin: 0; }
+    a { color: inherit; text-underline-offset: .22em; }
+    button, input, select, textarea { font: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .shell {
+      width: min(100%, 73rem);
+      margin-inline: auto;
+      padding-inline: var(--gutter);
+    }
+
+    main { flex: 1; padding-block: clamp(1.65rem, 5vw, 3.5rem); }
+
+    h1, h2, p { margin: 0; }
+    h1 {
+      font-size: clamp(2rem, 4.8vw, 3.6rem);
+      line-height: 1.05;
+      letter-spacing: -.055em;
+    }
+
+    .request-page { max-width: 54rem; margin-inline: auto; }
+    .request-page > h1 { text-align: center; }
+    .request-page > .view-content {
+      display: grid;
+      gap: clamp(.9rem, 2.5vh, 1.5rem);
+      margin-top: clamp(.9rem, 2.5vh, 1.5rem);
+    }
+    .request-page h2 {
+      margin-bottom: .6rem;
+      font-size: clamp(1.3rem, 3vw, 1.9rem);
+      line-height: 1.2;
+      letter-spacing: -.035em;
+    }
+
+    .panel {
+      min-width: 0;
+      padding: clamp(.75rem, 2vw, 1.05rem);
+      border: 1px solid var(--border);
+      border-radius: .55rem;
+      background: var(--surface);
+    }
+
+    code, pre { font: .875rem/1.5 var(--mono); }
+
+    .response-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: clamp(.65rem, 2vw, 1rem);
+      margin-top: .65rem;
+    }
+
+    .request-form, .request-options, .request-body { display: grid; gap: .75rem; }
+    .request-line {
+      display: grid;
+      grid-template-columns: clamp(6.25rem, 17vw, 9rem) minmax(0, 1fr) auto;
+      align-items: end;
+      gap: .65rem;
+    }
+    .request-line input, .request-line select { min-height: 2.65rem; }
+    .request-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    #curl-status { margin: 0; font-size: .84rem; }
+    .request-options { padding-top: .65rem; border-top: 1px solid var(--border); }
+    .request-options summary { color: var(--emphasis); cursor: pointer; font-size: .91rem; font-weight: 650; }
+    .request-options details[open] summary { margin-bottom: .5rem; }
+    .request-body select { width: min(100%, 12rem); }
+
+    label { display: block; margin-bottom: .28rem; font-size: .91rem; font-weight: 650; }
+    input, select, textarea {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      padding: .52rem .6rem;
+      border: 1px solid var(--control-border);
+      border-radius: .3rem;
+      background: var(--field);
+      color: var(--text);
+    }
+
+    ::placeholder { color: var(--muted); opacity: 1; }
+    input[list] { padding-right: .32rem; }
+    input[type="file"] { white-space: normal; }
+    #method, #path, textarea { font: .91rem/1.5 var(--mono); }
+    textarea { resize: vertical; }
+    textarea:disabled { resize: none; }
+    select:disabled, textarea:disabled { opacity: .65; }
+    .hint { display: block; margin-top: .3rem; color: var(--muted); font-size: .84rem; }
+
+    button {
+      min-height: 2.65rem;
+      padding: .5rem .9rem;
+      border: 1px solid var(--control-border);
+      border-radius: .32rem;
+      background: var(--surface);
+      color: var(--text);
+      font-size: .93rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover { background: var(--border); }
+    button:disabled { cursor: wait; opacity: .65; }
+    .primary { border-color: var(--accent); background: var(--accent); color: var(--background); }
+    .primary:hover { border-color: var(--accent-dark); background: var(--accent-dark); }
+    .status { margin-top: .55rem; color: var(--muted); overflow-wrap: anywhere; }
+    .status[data-tone="ok"] { color: var(--emphasis); }
+    .status[data-tone="error"] { color: var(--accent); }
+    .status:empty { display: none; }
+
+    .response-status {
+      margin: 0;
+      padding: .55rem .85rem;
+      border: 1px solid var(--border);
+      border-radius: .32rem;
+      background: var(--surface);
+    }
+
+    .response-pane h3 { margin: 0 0 .45rem; font-size: .95rem; font-weight: 650; }
+    .response-pane pre {
+      height: clamp(7rem, 23vh, 12rem);
+      margin: 0;
+      padding: .7rem;
+      overflow: auto;
+      border: 1px solid var(--control-border);
+      border-radius: .3rem;
+      background: var(--field);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .error-preview { margin-top: .85rem; }
+    .error-preview summary { cursor: pointer; font-size: .91rem; font-weight: 650; }
+    .error-preview iframe {
+      display: block;
+      width: 100%;
+      height: 20rem;
+      margin-top: .55rem;
+      border: 1px solid var(--border);
+      border-radius: .3rem;
+      background: var(--field);
+    }
+
+    .download { display: inline-block; margin-top: .65rem; color: var(--accent); font-size: .9rem; }
+
+    .session-view {
+      width: min(100%, 42rem);
+      margin-inline: auto;
+      padding-top: clamp(.35rem, 2.25vh, 1.25rem);
+      text-align: center;
+    }
+
+    .session-summary {
+      max-width: 60ch;
+      margin: .75rem auto clamp(1.4rem, 5vh, 2.75rem);
+      color: var(--muted);
+      font: 400 1rem/1.5 system-ui, sans-serif;
+    }
+
+    .session-metrics {
+      display: grid;
+      gap: clamp(1.25rem, 6vh, 3.25rem);
+      margin: 0;
+    }
+    .session-metrics dt { color: var(--muted); font-size: .94rem; }
+    .session-metrics dd { margin: .6rem 0 0; overflow-wrap: anywhere; }
+    #session-id { color: var(--emphasis); font-size: clamp(.91rem, 2.5vw, 1.45rem); line-height: 1.4; }
+    #visit-count { color: var(--accent); font-size: clamp(3rem, 9vw, 5rem); line-height: 1; letter-spacing: -.045em; }
+
+    .session-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: min(100%, 36rem);
+      gap: clamp(.7rem, 6vw, 3.25rem);
+      margin: clamp(1.5rem, 7vh, 3.75rem) auto 0;
+    }
+    .session-controls button {
+      padding-inline: clamp(.4rem, 2vw, .9rem);
+      background: var(--background);
+      font-size: clamp(.78rem, 2.8vw, .93rem);
+    }
+    .session-controls button:hover { background: var(--surface); }
+    #refresh-session { border-color: var(--accent); color: var(--accent); }
+
+    @media (max-width: 42rem) {
+      .request-line { grid-template-columns: 6.25rem minmax(0, 1fr); }
+      .request-actions { grid-column: 1 / -1; }
+      .request-actions button { flex: 1; }
+    }
+
+    @media (max-width: 35rem) {
+      .response-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 530px) and (max-height: 400px) {
+      main { padding-block: .75rem; }
+      h1 { font-size: clamp(1.5rem, 6.4vw, 2rem); }
+    }
+  </style>
+  <link rel="stylesheet" href="project.css">
+  <link rel="stylesheet" href="uploads.css">
+  <script defer src="navigation.js"></script>
+  <script defer src="project-flow.js"></script>
+  <script defer src="uploads.js"></script>
+</head>
+<body>
+  <main class="shell console">
+    <header class="console-nav">
+      <div class="view-tabs" role="tablist" aria-label="Webserv">
+        <a id="project-tab" href="#project" role="tab" aria-controls="project" aria-selected="true"><span class="tab-icon tab-icon-terminal" aria-hidden="true"></span>Project</a>
+        <a id="requests-tab" href="#requests" role="tab" aria-controls="requests" aria-selected="false" tabindex="-1"><span class="tab-icon tab-icon-request" aria-hidden="true"></span>Request tester</a>
+        <a id="uploads-tab" href="#uploads" role="tab" aria-controls="uploads" aria-selected="false" tabindex="-1"><span class="tab-icon tab-icon-folder" aria-hidden="true"></span>Files</a>
+        <a id="session-tab" href="#session" role="tab" aria-controls="session" aria-selected="false" tabindex="-1"><span class="tab-icon tab-icon-session" aria-hidden="true"></span>Sessions</a>
+        <span class="tab-underline" aria-hidden="true" hidden></span>
+      </div>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Cream theme" aria-pressed="false"></button>
+    </header>
+
+    <section id="project" class="console-view" role="tabpanel" aria-labelledby="project-tab" tabindex="0">
+      <header class="view-heading project-intro">
+        <div class="intro-copy">
+          <p class="intro-spec">C++98 <span>/</span> HTTP/1.1</p>
+          <h1>Webserv</h1>
+          <p class="intro-lead">A web server receives HTTP requests and delivers pages, files, or dynamic content. Webserv is our HTTP/1.1 server, built from scratch in C++98 as part of the 42 curriculum.</p>
+          <p>Built around a single <code>poll()</code> event loop, Webserv handles multiple connections concurrently, using configurable routes to process requests and generate responses.</p>
+          <p>Beyond static websites, Webserv supports file uploads and deletions, directory listings, custom error pages, redirects, CGI execution, and cookie-based sessions. The project explores the core mechanisms of modern web servers, emphasizing reliability and resource management.</p>
+        </div>
+        <figure class="rack-figure">
+          <img src="assets/server-rack.png" width="704" height="620" alt="The server rack from our 3D room">
+          <figcaption><code>GET /console.html</code><span aria-hidden="true">→</span><samp>200 OK</samp></figcaption>
+        </figure>
+      </header>
+
+      <div class="view-content">
+        <section class="team-select" aria-label="Project team">
+          <button type="button" class="member" data-member="mdakni" aria-pressed="false" aria-controls="execution-flow" aria-label="Highlight mdakni’s network I/O work">
+            <img src="assets/pt/web/mdakni.jpg" width="56" height="56" alt=""><span>mdakni</span>
+          </button>
+          <button type="button" class="member" data-member="anktiri" aria-pressed="false" aria-controls="execution-flow" aria-label="Highlight anktiri’s HTTP and configuration work">
+            <img src="assets/pt/web/anktiri.jpg" width="56" height="56" alt=""><span>anktiri</span>
+          </button>
+          <button type="button" class="member" data-member="aakritah" aria-pressed="false" aria-controls="execution-flow" aria-label="Highlight aakritah’s resource and CGI work">
+            <img src="assets/pt/web/aakritah.jpg" width="56" height="56" alt=""><span>aakritah</span>
+          </button>
+        </section>
+
+        <section class="flow-section" aria-labelledby="flow-heading">
+          <header class="flow-heading">
+            <h2 id="flow-heading">Execution flow</h2>
+            <p id="flow-selection" role="status">Select a portrait to highlight that teammate’s work.</p>
+          </header>
+          <div class="flow-board" id="execution-flow" role="group" aria-labelledby="flow-heading" aria-describedby="flow-description">
+            <p id="flow-description" class="visually-hidden">Webserv reads its configuration, opens listening sockets and waits for I/O. Partial requests return to poll and invalid requests get an error response. A complete request is routed to a direct reply, a file operation or a CGI script. All replies are formatted and sent to the client. The server then closes the connection or waits for another request on it.</p>
+            <svg class="flow-wires" aria-hidden="true" focusable="false">
+              <defs><marker id="flow-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8Z"/></marker></defs>
+              <g id="flow-links"></g>
+            </svg>
+            <ol class="flow-nodes" aria-label="Request processing stages">
+              <li id="boot" class="flow-node terminal" style="grid-area: 1 / 1"><code>./webserv</code></li>
+              <li id="config" class="flow-node" data-owners="anktiri" style="grid-area: 1 / 2"><strong>Read config</strong><small>sites and routes</small></li>
+              <li id="listen" class="flow-node" data-owners="mdakni" style="grid-area: 1 / 3"><strong>Bind and listen</strong><small>configured ports</small></li>
+              <li id="poll" class="flow-node" data-owners="mdakni" style="grid-area: 2 / 2"><strong>Wait for I/O</strong><code>poll()</code></li>
+              <li id="receive" class="flow-node" data-owners="mdakni" style="grid-area: 3 / 2"><strong>Accept and read</strong><small>client socket</small></li>
+              <li id="parse" class="flow-node" data-owners="anktiri" style="grid-area: 4 / 2"><strong>Parse HTTP</strong><small>headers and body</small></li>
+              <li id="request-state" class="flow-node decision" data-owners="anktiri" style="grid-area: 5 / 2"><strong>Request<br>state?</strong></li>
+              <li id="parse-error" class="flow-node" data-owners="anktiri" style="grid-area: 5 / 1"><strong>Reject request</strong><small>parser error</small></li>
+              <li id="more-bytes" class="flow-node" data-owners="mdakni" style="grid-area: 5 / 3"><strong>Await bytes</strong><small>partial request</small></li>
+              <li id="route" class="flow-node" data-owners="aakritah" style="grid-area: 6 / 2"><strong>Match route</strong><small>path, method, limits</small></li>
+              <li id="route-action" class="flow-node decision" data-owners="aakritah" style="grid-area: 7 / 2"><strong>Route<br>action?</strong></li>
+              <li id="early-reply" class="flow-node" data-owners="aakritah" style="grid-area: 7 / 1"><strong>Direct reply</strong><small>error, redirect or session</small></li>
+              <li id="file-target" class="flow-node" data-owners="aakritah" style="grid-area: 7 / 3"><strong>Handle files</strong><small>GET, POST, DELETE</small></li>
+              <li id="cgi-start" class="flow-node" data-owners="aakritah" style="grid-area: 8 / 2"><strong>Run CGI script</strong><small>start interpreter</small></li>
+              <li id="cgi-io" class="flow-node" data-owners="mdakni aakritah" style="grid-area: 9 / 2"><strong>Handle CGI output</strong><small>pipe I/O, result or error</small></li>
+              <li id="serialize" class="flow-node" data-owners="anktiri" style="grid-area: 10 / 2"><strong>Format response</strong><small>status, headers, body</small></li>
+              <li id="send-bytes" class="flow-node" data-owners="mdakni" style="grid-area: 11 / 2"><strong>Send response</strong><small>writable socket</small></li>
+              <li id="finish-client" class="flow-node terminal" data-owners="mdakni" style="grid-area: 12 / 2"><strong>Reuse or close</strong><small>keep-alive returns to poll</small></li>
+            </ol>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="requests" class="console-view request-page" role="tabpanel" aria-labelledby="requests-tab" tabindex="0" hidden>
+      <h1 id="request-heading" class="view-heading">Request tester</h1>
+      <div class="view-content">
+        <form id="request-form" class="panel request-form" aria-labelledby="request-heading">
+          <div class="request-line">
+            <div>
+              <label for="method">Method</label>
+              <select id="method">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+            </div>
+            <div>
+              <label for="path">Path and query</label>
+              <input id="path" list="paths" value="/uploads/hello.txt" autocomplete="off" spellcheck="false" required>
+              <datalist id="paths">
+                <option value="/"></option>
+                <option value="/uploads/"></option>
+                <option value="/uploads/hello.txt"></option>
+                <option value="/cgi-bin/list.sh"></option>
+                <option value="/session"></option>
+                <option value="/missing-page"></option>
+              </datalist>
+            </div>
+            <div class="request-actions">
+              <button id="send" class="primary" type="submit">Send request</button>
+              <button id="copy-curl" type="button">Copy as curl</button>
+            </div>
+          </div>
+          <p id="curl-status" class="status" role="status"></p>
+          <div id="curl-fallback" hidden>
+            <label for="curl-command">curl command</label>
+            <textarea id="curl-command" rows="3" readonly spellcheck="false"></textarea>
+          </div>
+          <div class="request-options">
+            <details>
+              <summary id="request-headers-toggle">Request headers</summary>
+              <textarea id="headers" rows="3" placeholder="Content-Type: text/plain" spellcheck="false" aria-labelledby="request-headers-toggle" aria-describedby="headers-hint"></textarea>
+              <small id="headers-hint" class="hint">One header per line. The browser sets Host, Cookie, and Content-Length.</small>
+            </details>
+            <div id="request-body" class="request-body" hidden>
+              <div>
+                <label for="body-kind">Body type</label>
+                <select id="body-kind">
+                  <option value="text" selected>Text</option>
+                  <option value="file">File</option>
+                </select>
+              </div>
+              <div id="text-options" hidden>
+                <label for="body-text">Body text</label>
+                <textarea id="body-text" rows="4" spellcheck="false"></textarea>
+              </div>
+              <div id="file-options" hidden>
+                <label for="body-file">Body file</label>
+                <input id="body-file" type="file" aria-describedby="file-hint">
+                <small id="file-hint" class="hint">Choosing a file fills in its name in the request path.</small>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <section aria-labelledby="response-heading">
+          <h2 id="response-heading">Response</h2>
+          <p id="request-status" class="status response-status" role="status">Send a request to inspect the response.</p>
+          <div id="response-details" class="response-grid" hidden>
+            <div class="panel response-pane">
+              <h3 id="response-headers-label">Headers</h3>
+              <pre id="response-headers" role="region" aria-labelledby="response-headers-label" tabindex="0"></pre>
+            </div>
+            <div class="panel response-pane">
+              <h3 id="response-body-label">Body</h3>
+              <pre id="response-body" role="region" aria-labelledby="response-body-label" tabindex="0"></pre>
+            </div>
+          </div>
+          <details id="preview-details" class="error-preview" hidden>
+            <summary>Error page preview</summary>
+            <iframe id="error-preview" title="Webserv error page" sandbox referrerpolicy="no-referrer"></iframe>
+          </details>
+          <a id="download" class="download" href="#" download hidden>Download body</a>
+        </section>
+        <div id="request-files"></div>
+      </div>
+    </section>
+
+    <section id="uploads" class="console-view uploads-page" role="tabpanel" aria-labelledby="uploads-tab" tabindex="0" hidden>
+      <!-- GET directory exposing upload_store and the POST route that writes to it. -->
+      <section id="upload-explorer" aria-labelledby="upload-heading" data-directory="/uploads/" data-upload-route="/uploads/">
+        <header class="upload-heading">
+          <h2 id="upload-heading">Uploaded Files</h2>
+          <div class="upload-heading-actions">
+            <button id="upload-view-toggle" type="button" aria-controls="upload-entries" aria-pressed="false" disabled>Gallery</button>
+            <button id="upload-refresh" type="button">Refresh</button>
+          </div>
+        </header>
+        <div class="upload-location">
+          <button id="upload-parent" type="button" disabled>Up</button>
+          <nav id="upload-breadcrumbs" aria-label="Upload directories"></nav>
+          <code id="upload-path"></code>
+        </div>
+        <div id="upload-status" class="panel upload-status" role="status" hidden>
+          <strong id="upload-status-title"></strong>
+          <p id="upload-status-detail"></p>
+        </div>
+        <div id="upload-results" hidden>
+          <p id="upload-count" class="upload-count" aria-live="polite"></p>
+          <ul id="upload-entries" class="upload-entries"></ul>
+          <p id="upload-empty" class="panel" hidden>This directory is empty.</p>
+        </div>
+
+        <dialog id="upload-preview" aria-labelledby="upload-preview-title">
+          <header>
+            <h2 id="upload-preview-title"></h2>
+            <form method="dialog"><button type="submit">Close</button></form>
+          </header>
+          <div id="upload-preview-content"></div>
+          <footer id="upload-preview-actions"></footer>
+        </dialog>
+      </section>
+    </section>
+
+    <section id="session" class="console-view session-view" role="tabpanel" aria-labelledby="session-tab" tabindex="0" hidden>
+      <h1 class="view-heading">Sessions</h1>
+      <div class="view-content">
+        <p class="session-summary">Webserv uses the <code>Session</code> cookie to count visits from this browser.</p>
+        <dl class="session-metrics" aria-live="polite" aria-atomic="true">
+          <div><dt>Session ID</dt><dd id="session-id">—</dd></div>
+          <div><dt>Visits</dt><dd id="visit-count">—</dd></div>
+        </dl>
+        <div class="session-controls">
+          <button id="refresh-session" type="button">Count a visit</button>
+          <button id="reset-session" type="button">Reset session</button>
+        </div>
+        <p id="session-status" class="status" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const byId = id => document.getElementById(id);
+    const root = document.documentElement;
+    const themeToggle = byId("theme-toggle");
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    const onRoomDisplay = window.frameElement?.id === "tester";
+    let activeTab;
+
+    function syncThemeControl() {
+      themeToggle.setAttribute("aria-pressed", String(root.dataset.theme === "cream"));
+      themeColor.content = getComputedStyle(root).getPropertyValue("--background").trim();
+    }
+
+    themeToggle.addEventListener("click", () => {
+      const theme = root.dataset.theme === "cream" ? "dark" : "cream";
+      root.dataset.theme = theme;
+      document.cookie = `${themeCookie}=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+      syncThemeControl();
+    });
+    syncThemeControl();
+
+    function showTab(tab) {
+      if (activeTab === tab) return;
+      activeTab = tab;
+      for (const item of tabs) {
+        const selected = item === tab;
+        item.setAttribute("aria-selected", String(selected));
+        item.tabIndex = selected ? 0 : -1;
+        byId(item.getAttribute("aria-controls")).hidden = !selected;
+      }
+      const scrollContainer = document.documentElement.classList.contains("display-scroll")
+        ? document.body : document.scrollingElement;
+      scrollContainer.scrollTop = 0;
+      document.dispatchEvent(new CustomEvent("webserv:tab-change", { detail: tab.hash }));
+      visitSession();
+    }
+
+    function goToTab(tab) {
+      if (onRoomDisplay) {
+        document.dispatchEvent(new CustomEvent("webserv:tab-request", { detail: tab.hash }));
+        return;
+      }
+      if (location.hash !== tab.hash) history.pushState(null, "", tab.hash);
+      showTab(tab);
+    }
+
+    function restoreTab(event, tab = tabs.find(item => item.hash === location.hash) || tabs[0]) {
+      const focus = document.activeElement;
+      // Browsers can focus the fragment's panel between popstate and hashchange.
+      const focusOnTabOrPanel = tabs.includes(focus) || focus === byId(tab.getAttribute("aria-controls"));
+      showTab(tab);
+      if (event && focusOnTabOrPanel && focus !== tab) tab.focus({ preventScroll: true });
+    }
+
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        goToTab(tab);
+      });
+      tab.addEventListener("keydown", event => {
+        let next;
+        switch (event.key) {
+          case "ArrowLeft": next = (index - 1 + tabs.length) % tabs.length; break;
+          case "ArrowRight": next = (index + 1) % tabs.length; break;
+          case "Home": next = 0; break;
+          case "End": next = tabs.length - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        goToTab(tabs[next]);
+        tabs[next].focus();
+      });
+    }
+    if (onRoomDisplay) {
+      document.addEventListener("webserv:select-tab", event => {
+        const tab = tabs.find(item => item.hash === event.detail);
+        if (!tab) return;
+        if (location.hash !== tab.hash) history.replaceState(null, "", tab.hash);
+        restoreTab(event, tab);
+      });
+    } else {
+      window.addEventListener("popstate", restoreTab);
+      window.addEventListener("hashchange", restoreTab);
+    }
+    const refresh = byId("refresh-session");
+    const reset = byId("reset-session");
+    const sessionStatus = byId("session-status");
+    let sessionQueue = Promise.resolve();
+
+    function visitSession() {
+      if (activeTab?.id === "session-tab" &&
+          (!onRoomDisplay || document.documentElement.classList.contains("display-scroll"))) {
+        queueSession();
+      }
+    }
+
+    function queueSession(shouldReset = false) {
+      sessionQueue = sessionQueue.then(() => loadSession(shouldReset));
+    }
+
+    async function loadSession(shouldReset = false) {
+      refresh.disabled = reset.disabled = true;
+      sessionStatus.dataset.tone = "";
+      sessionStatus.textContent = shouldReset ? "Resetting session…" : "Loading session…";
+      try {
+        const response = await fetch(shouldReset ? "/session?reset=1" : "/session", {
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok) throw new Error("Webserv returned HTTP " + response.status + ".");
+        const data = await response.json();
+        if (typeof data.session_id !== "string" || !data.session_id ||
+            !Number.isSafeInteger(data.visits) || data.visits < 0) {
+          throw new Error("Webserv returned an invalid session response.");
+        }
+        byId("session-id").textContent = data.session_id;
+        byId("visit-count").textContent = String(data.visits);
+        sessionStatus.textContent = data.visits === 1 ? "New session started." : "Visit counted.";
+      } catch (error) {
+        sessionStatus.dataset.tone = "error";
+        sessionStatus.textContent = error.name === "TimeoutError" ? "Webserv did not respond in time." : error.message;
+      } finally {
+        refresh.disabled = reset.disabled = false;
+      }
+    }
+
+    document.addEventListener("webserv:display-open", visitSession);
+    refresh.addEventListener("click", () => queueSession());
+    reset.addEventListener("click", () => queueSession(true));
+
+    const method = byId("method");
+    const requestPath = byId("path");
+    const bodyKind = byId("body-kind");
+    const bodyText = byId("body-text");
+    const bodyFile = byId("body-file");
+    const curlStatus = byId("curl-status");
+    const curlFallback = byId("curl-fallback");
+    const curlCommand = byId("curl-command");
+    const requestStatus = byId("request-status");
+    const responseDetails = byId("response-details");
+    const responseHeaders = byId("response-headers");
+    const responseBody = byId("response-body");
+    const previewDetails = byId("preview-details");
+    const download = byId("download");
+    const send = byId("send");
+    let downloadUrl;
+
+    function bodyAllowed() {
+      return method.value === "POST";
+    }
+
+    function syncBodyFields() {
+      const allowed = bodyAllowed();
+      byId("request-body").hidden = !allowed;
+      bodyKind.disabled = !allowed;
+      byId("text-options").hidden = !allowed || bodyKind.value !== "text";
+      bodyText.disabled = !allowed || bodyKind.value !== "text";
+      byId("file-options").hidden = !allowed || bodyKind.value !== "file";
+    }
+
+    method.addEventListener("change", syncBodyFields);
+    bodyKind.addEventListener("change", syncBodyFields);
+    document.addEventListener("webserv:prepare-request", ({ detail }) => {
+      method.value = detail.method;
+      requestPath.value = detail.path;
+      syncBodyFields();
+      goToTab(byId("requests-tab"));
+      requestPath.focus({ preventScroll: true });
+    });
+    bodyFile.addEventListener("change", () => {
+      const file = bodyFile.files[0];
+      if (!file) return;
+
+      const [pathname, ...query] = requestPath.value.trim().split("?");
+      let directory = pathname.slice(0, pathname.lastIndexOf("/") + 1);
+      if (!directory || pathname === "/" || pathname === "/uploads") directory = "/uploads/";
+      requestPath.value = [directory + encodeURIComponent(file.name), ...query].join("?");
+    });
+
+    function buildRequest() {
+      const path = requestPath.value.trim();
+      const target = new URL(path, location.origin);
+      if (!path.startsWith("/") || path.startsWith("//") || target.origin !== location.origin || path.includes("#")) {
+        throw new Error("Enter a path and optional query on this Webserv listener.");
+      }
+
+      const headers = new Headers();
+      for (const line of byId("headers").value.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const separator = line.indexOf(":");
+        if (separator < 1) throw new Error("Write each header as Name: value.");
+        headers.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+      }
+
+      let body;
+      if (bodyAllowed() && bodyKind.value === "text") body = bodyText.value;
+      if (bodyAllowed() && bodyKind.value === "file") {
+        body = bodyFile.files[0];
+        if (!body) throw new Error("Choose the file to send.");
+      }
+
+      const request = new Request(target, {
+        method: method.value,
+        headers,
+        body,
+        mode: "same-origin",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.timeout(65000)
+      });
+      for (const name of headers.keys()) {
+        if (!request.headers.has(name)) throw new Error("The browser manages the " + name + " header.");
+      }
+      return { request, body };
+    }
+
+    function shellQuote(value) {
+      return "'" + value.replaceAll("'", "'\\''") + "'";
+    }
+
+    function formatCurl(request, body) {
+      const args = ["curl", "--include", "--globoff", "--request", request.method, shellQuote(request.url)];
+      for (const [name, value] of request.headers) {
+        args.push("--header", shellQuote(value ? name + ": " + value : name + ";"));
+      }
+      if (body !== undefined && !request.headers.has("content-type")) {
+        args.push("--header", shellQuote("Content-Type:"));
+      }
+      if (body instanceof File) args.push("--data-binary", shellQuote("@./" + body.name));
+      if (typeof body === "string") args.push("--data-raw", shellQuote(body));
+      return args.join(" ");
+    }
+
+    byId("copy-curl").addEventListener("click", async () => {
+      curlFallback.hidden = true;
+      curlCommand.value = "";
+      curlStatus.dataset.tone = "";
+
+      let prepared;
+      try {
+        prepared = buildRequest();
+      } catch (error) {
+        curlStatus.dataset.tone = "error";
+        curlStatus.textContent = error.message;
+        return;
+      }
+
+      const command = formatCurl(prepared.request, prepared.body);
+      const fileNote = prepared.body instanceof File ? " Run it from the file’s folder." : "";
+      try {
+        await navigator.clipboard.writeText(command);
+        curlStatus.textContent = "Copied to clipboard." + fileNote;
+      } catch {
+        curlFallback.hidden = false;
+        curlCommand.value = command;
+        curlCommand.focus();
+        curlCommand.select();
+        curlStatus.textContent = "Copy the selected command." + fileNote;
+      }
+    });
+
+    async function showResponse(response, start) {
+      const blob = await response.blob();
+      const sample = blob.slice(0, 16384);
+      const type = blob.type.split(";", 1)[0];
+      const text = type.startsWith("text/") || /(?:^application\/(?:json|javascript|xml)$|\+(?:json|xml)$)/.test(type);
+      const body = text ? await sample.text() : Array.from(new Uint8Array(await sample.arrayBuffer()),
+        byte => byte.toString(16).padStart(2, "0")).join(" ");
+      responseHeaders.textContent = Array.from(response.headers, ([name, value]) => name + ": " + value).join("\n") || "No response headers.";
+      responseBody.textContent = (body || (blob.size ? "" : "Empty body")) +
+        (sample.size < blob.size ? "\n\nPreview limited to the first " + sample.size.toLocaleString() + " bytes." : "");
+      responseDetails.hidden = false;
+
+      const showErrorPage = response.status >= 400 && type === "text/html" && sample.size === blob.size;
+      previewDetails.hidden = !showErrorPage;
+      previewDetails.open = showErrorPage;
+      if (showErrorPage) {
+        const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'\">";
+        byId("error-preview").srcdoc = "<!doctype html>" + policy + body;
+      }
+
+      download.hidden = !blob.size;
+      if (blob.size) {
+        downloadUrl = URL.createObjectURL(blob);
+        download.href = downloadUrl;
+        download.download = new URL(response.url).pathname.split("/").pop() || "response";
+      }
+
+      const summary = ["HTTP " + response.status + (response.statusText ? " " + response.statusText : ""),
+        blob.size.toLocaleString() + " bytes", Math.round(performance.now() - start) + " ms"];
+      if (response.redirected) summary.push("Redirected to " + new URL(response.url).pathname);
+      requestStatus.dataset.tone = response.ok ? "ok" : "error";
+      requestStatus.textContent = summary.join(" · ");
+    }
+
+    byId("request-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (send.disabled) return;
+      send.disabled = true;
+      responseHeaders.textContent = "";
+      responseBody.textContent = "";
+      responseDetails.hidden = true;
+      previewDetails.hidden = true;
+      download.hidden = true;
+      requestStatus.dataset.tone = "";
+      requestStatus.textContent = "Sending request…";
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = undefined;
+
+      try {
+        const { request } = buildRequest();
+        const start = performance.now();
+        const response = await fetch(request);
+        await showResponse(response, start);
+        document.dispatchEvent(new CustomEvent("webserv:request-complete", {
+          detail: { method: request.method, url: response.url, status: response.status }
+        }));
+      } catch (error) {
+        requestStatus.dataset.tone = "error";
+        requestStatus.textContent = error.name === "TimeoutError" ? "Webserv did not respond in time." : error.message;
+      } finally {
+        send.disabled = false;
+      }
+    });
+
+    syncBodyFields();
+    restoreTab();
+  </script>
+</body>
+</html>

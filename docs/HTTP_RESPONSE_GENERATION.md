@@ -1,199 +1,273 @@
-# HTTP response generation: current flow
+# HTTP responses — execution, CGI, sessions, and sending
 
-This document describes the current `HttpResponseBuilder`, including its
-limitations. It does not describe a completed socket sender or routing layer.
+Reviewed against the current source on 2026-12-04. Read after
+[configuration](CONFIG_ARCHITECTURE_README.md) and
+[request parsing](HTTP_REQUEST_MESSAGE_PARSER.md). The [root README](../README.md)
+contains startup commands and the overall project introduction.
 
-Implementation:
+## Explain it in 30 seconds
 
-- [`inc/http/response.hpp`](../inc/http/response.hpp): response data and builder API.
-- [`src/http/response.cpp`](../src/http/response.cpp): status lookup and serialization.
-- [`main.cpp`](../main.cpp): six printable examples, not assertion-based tests.
-- [`tests/http_response_test.cpp`](../tests/http_response_test.cpp): automated checks.
+“Once parsing finishes, `Execution` selects the local server and longest matching
+location, validates the request against those rules, and prepares `HttpResponse`.
+The builder serializes status and headers into `response.responc`. Inline bodies
+are appended there; file descriptors are streamed separately by the poll loop.
+CGI waits on pipes in that same event loop. Once all output is sent, the client
+is reused or closed and its resources are released.”
 
-## Data passed to the builder
+## Follow these functions
 
-| Member | Current meaning |
+| Source | Functions to locate |
 | --- | --- |
-| `status_code` | Intended response status; unmapped values become 500. |
-| `headers` | Caller-provided fields in a case-sensitive `std::map`. |
-| `body` | Inline payload bytes; can contain NUL and other binary bytes. |
-| `body_fd` | `-1` selects inline mode; any other value selects file mode. |
-| `body_size` | File length supplied by the caller; overwritten with `body.size()` in inline mode. |
+| [Exec_Rsp.cpp](../src/Execution/Exec_Rsp.cpp) | `ft_handle_resource()`, GET/POST/DELETE handlers, redirects, errors, `/session`. |
+| [Exec_Cgi.cpp](../src/Execution/Exec_Cgi.cpp) | `ft_handle_cgi()`, environment/argv preparation, `ft_cgi_child()`, `ft_cgi_finish()`. |
+| [response.cpp](../src/http/response.cpp) | `HttpResponseBuilder::build()`, status table, field validation and framing. |
+| [server.cpp](../src/core/server.cpp) | READ/WRITE/WAIT handling, CGI pipe readiness, partial sends, cleanup. |
+| [session.cpp](../src/http/session.cpp) | Creation, lookup, inactivity expiration, deletion, periodic cleanup. |
 
-`HttpResponse` has no constructor initializing its numeric members. Always set
-`status_code`, `body_fd`, and `body_size` before calling `build()`. The tests do so;
-they do not read intentionally uninitialized data.
-
-```cpp
-HttpResponse response;
-response.status_code = 200;
-response.headers["Content-Type"] = "text/plain";
-response.body = "hello";
-response.body_fd = -1;
-response.body_size = response.body.size();
-
-HttpResponseBuilder builder;
-std::string output = builder.build(response);
-```
-
-This produces the following bytes (escape sequences shown explicitly):
-
-```text
-HTTP/1.1 200 OK\r\n
-Content-Length: 5\r\n
-Content-Type: text/plain\r\n
-\r\n
-hello
-```
-
-Header order follows `std::map` ordering; consumers must not depend on that order.
-The builder adds no extra newline after the payload.
-
-## Actual build sequence
+## Dispatch order matters
 
 ```mermaid
 flowchart TD
-    A[Caller initializes HttpResponse] --> B[build takes a mutable reference]
-    B --> C{Status in lookup table?}
-    C -->|no| D[Change status_code to 500]
-    C -->|yes| E[Append HTTP/1.1 status line and CRLF]
-    D --> E
-    E --> RemoveTE["Erase all Transfer-Encoding spellings"]
-    RemoveTE --> F{Status is 204?}
-    F -->|yes| G["Clear body, set fd to -1 and size to 0<br/>Erase all Content-Length spellings"]
-    F -->|no| Source{"body_fd equals -1?"}
-    Source -->|yes| Size["Set body_size to body.size()"]
-    Source -->|no| H["Erase all Content-Length spellings<br/>Insert one Content-Length from body_size"]
-    Size --> H
-    G --> I["For each header: validate name and value<br/>Append valid fields; skip invalid fields"]
-    H --> I
-    I --> J[Append final empty line]
-    J --> K{body_fd equals -1?}
-    K -->|yes| L[Append inline body]
-    K -->|no| M[Return headers only]
-    L --> N[Return string]
-    M --> N
+    Request["Completed HttpRequest"] --> Server["Select server by localHost/localPort"]
+    Server --> Path["Normalize decoded path"]
+    Path --> Location["Longest location match at path boundary"]
+    Location --> Checks["Exact location body limit, then allowed methods"]
+    Checks --> Redirect{"Configured return?"}
+    Redirect -->|yes| Response["HttpResponse"]
+    Redirect -->|no| Session{"GET /session?"}
+    Session -->|yes| Response
+    Session -->|no| Root["Check root; resolve filesystem suffix; select CGI extension"]
+    Root --> Method{"Method"}
+    Method --> Get["GET: file, directory, or CGI"]
+    Method --> Post["POST: CGI, echo, or upload"]
+    Method --> Delete["DELETE: regular file"]
+    Get --> Response
+    Post --> Response
+    Delete --> Response
+    Response --> Build["builder.build: populate rsp.responc"]
+    Build --> Send["POLLOUT: serialize bytes first, then any file payload"]
 ```
 
-The status table contains 200, 201, 204, 301, 302, 400, 403, 404, 405, 413,
-500, 501, and 505. Every other code becomes 500, including otherwise valid HTTP
-codes such as 202 or 304. This is a project policy, not a requirement of RFC 7230.
-The tests distinguish that policy from the RFC's message-format requirements.
+`Execution(Client&)` references `client.parsed_req`, closes an old response file
+if necessary, and clears response fields/cookies. `ft_handle_resource()` follows
+the order above. Failures return immediately. A location body-size failure gives
+413 before the method check; a disallowed method gives 405 with `Allow`.
+Configured redirects precede `/session`, and `/session` precedes filesystem checks.
 
-The stream uses `std::locale::classic()` so numeric output has no locale-specific
-grouping. The call mutates `response`: it can replace `status_code`, erase all
-Transfer-Encoding and Content-Length variants, insert one Content-Length,
-recalculate the inline size, and clear the body metadata for 204. Repeated builds of the
-same already-normalized object are stable with the tested inputs. The builder's
-status table does not accumulate request-specific headers or payloads.
+Server selection uses the accepting listener, not Host-based virtual hosting.
+Path normalization resolves URL dot segments before routing. Filesystem paths
+join the selected root with the suffix after the location prefix. The runtime
+uses `stat()`/`open()` checks; missing components normally map to 404, permission
+failures to 403, and other failures to 500. Do not describe URL normalization as
+a complete filesystem sandbox.
 
-## Inline and file bodies
+## Resource handlers
 
-For inline responses, the returned string includes the entire payload.
-The builder sets `body_size = body.size()` before generating Content-Length,
-so stale caller-supplied sizes are corrected automatically.
-Content-Length counts bytes, not characters. For example, UTF-8 text can contain
-more bytes than displayed characters.
-
-For file responses, set `body_fd` to the descriptor and `body_size` to the number
-of bytes that will be sent. The builder returns only the status line and headers.
-It does not read, validate, seek, send, or close the descriptor, and ignores any
-nonempty inline `body`. Descriptor 42 in tests is a sentinel; those tests do not
-prove that real file reads work or that a file contains the advertised length.
-
-For 204, no body is returned and `body_fd` becomes `-1`. This assignment does not
-close a previously supplied descriptor. The caller must retain responsibility
-for closing its file resources; do not lose the only reference to an open file
-by passing it into a response that will be normalized to 204.
-
-## Header cleanup and validation
-
-`erase_header()` scans the map and compares lowercased names. It safely removes
-all casing variants of a field, including multiple entries in the same map.
-Every response loses Transfer-Encoding. Non-204 responses receive one freshly
-generated Content-Length; 204 responses receive neither framing header.
-
-Before serializing each field, `valid_header_name()` checks for a nonempty token
-name and `valid_header_value()` rejects CR, LF, control bytes other than HTAB,
-and DEL. Invalid fields are silently omitted from the output; they remain in
-`response.headers` unless removed by the framing cleanup. The builder does not
-change the status to 500 when it skips a field.
-
-This is a fixed-length serializer: supply payload bytes, not already chunked or
-otherwise transfer-encoded bytes. Removing Transfer-Encoding does not decode
-the body. A syntactically valid field can still have an inappropriate value for
-its application purpose; routing/CGI code must validate those semantics.
-
-## Integration with the rest of the server
-
-The intended next steps outside this builder are:
-
-1. Routing/response handling decides the status, application headers, and body
-   source. Parser errors become responses through this layer; the builder does
-   not inspect an `HttpParser` or a request.
-2. Initialize all response members and call `build()` once.
-3. Dev 1 queues the returned bytes and tracks an offset for partial `send()`
-   results. Send only when the event loop reports socket write readiness.
-4. In file mode, finish sending the headers, then send exactly `body_size` file
-   bytes in order, retaining file/send progress between events.
-5. Finish one response before the next queued response. Apply the connection
-   policy and release file resources when done or when the client disconnects.
-
-The builder does not create default error pages, choose MIME types, perform
-redirect routing, run CGI, enforce allowed methods, or decide keep-alive.
-It preserves caller headers such as Location, Allow, Content-Type, and
-Connection. CGI headers must not be copied blindly without validation and a
-clear choice of framing.
-
-## RFC 7230 references and test boundaries
-
-| Reference | What the response tests check |
+| Handler / case | Current result |
 | --- | --- |
-| [Section 3](https://www.rfc-editor.org/rfc/rfc7230.html#section-3) | CRLF framing and separation of headers from arbitrary payload bytes. |
-| [Section 3.1.2](https://www.rfc-editor.org/rfc/rfc7230.html#section-3.1.2) | HTTP version, three-digit status, spaces, reason phrase syntax. Exact phrase wording is a project check. |
-| [Sections 3.2 and 3.2.4](https://www.rfc-editor.org/rfc/rfc7230.html#section-3.2) | Case-insensitive field identity, valid names/values, no generated line folding or injected lines. |
-| [Section 3.3.1](https://www.rfc-editor.org/rfc/rfc7230.html#section-3.3.1) | Transfer-Encoding restrictions, particularly for 204. |
-| [Sections 3.3.2 and 3.3.3](https://www.rfc-editor.org/rfc/rfc7230.html#section-3.3.2) | Decimal Content-Length, byte counts, no conflicting framing, and bodyless 204 responses. |
-| [Section 9.4](https://www.rfc-editor.org/rfc/rfc7230.html#section-9.4) | Header text cannot create additional headers or responses. |
+| GET regular file | 200, MIME type, file size, and open `body_fd`; body is streamed later. |
+| GET directory without trailing `/` | 301 to the encoded path plus `/`, preserving the query string. |
+| GET directory with an available regular index | Serve it, or execute it if its extension maps to CGI. |
+| No usable index, autoindex on | Generate inline HTML listing with HTML-escaped labels and URL-encoded links. |
+| No usable index, autoindex off | 404 if an index was configured; otherwise 403. |
+| POST with a CGI mapping | Run the interpreter; upload handling does not run. |
+| Other POST, uploads disabled | 200 echo of request body as `application/octet-stream`, using `swap()`. |
+| Upload POST with multipart/form-data | 415; this upload path accepts a raw body, not multipart parsing. |
+| Upload POST with no filename | 400 for a trailing slash or the location path itself. |
+| Upload POST to a new filename | Write raw bytes under `upload_store`; 201 with encoded Location and an empty body. |
+| Upload POST to an existing filename | 409 through `O_CREAT | O_EXCL`; no overwrite. |
+| DELETE regular file | Remove it; return 204. Directories/non-regular targets are rejected. |
+| Configured redirect | 301/302, configured Location, empty body. |
 
-This fixed-length builder has no request-method parameter and no chunk encoder.
-HEAD, CONNECT, upgrades, streaming chunked responses, and true 1xx/304 responses
-are not claimed as implemented or covered. Unsupported statuses are tested as
-500 fallback, not falsely treated as successful 1xx/304 support. Date-header and
-application/status semantics belong to additional specifications and integration
-work, not this RFC 7230 serializer test pass.
+Uploads check parent paths, write until the body is consumed, and remove a partial
+file on write/close failure. DELETE uses the resolved root path; it does not
+require `upload_enable`. Method permissions still apply to both operations.
 
-## Verified results and fixed regressions
+The CGI POST path deliberately allows a missing final script file after checking
+its parent path, for the provided tester. GET CGI still requires an existing
+regular target. This is a code-specific exception, not general CGI behavior.
 
-Run on 2026-11-14:
+### Error responses
 
-| Command | Result |
+`Execution::ft_handle_error()` first tries the selected server's custom error
+page via `ft_error_1()`. It preserves the original error status if that file is
+unusable, then falls back to generated HTML via `ft_error_2()`. A 405 includes
+the location's allowed methods. Its HEAD error path suppresses the body, but
+HEAD is not an allowed configured method or a fully supported success handler.
+
+Parser/transport errors and CGI failures use `ft_handle_error_3()` with generated
+HTML, not the server's custom error-page lookup. Parser errors and CGI pipe/
+timeout failures go through `sk_generate_error()` and WRITE_THEN_CLOSE. A CGI
+output-validation error detected at normal completion becomes a response in the
+ordinary WRITE path.
+
+## Response data and serialization
+
+| Member | Meaning |
 | --- | --- |
-| `make` | Pass with `-Wall -Wextra -Werror -std=c++98`. |
-| `make test` | 22,620 checks; **zero failures**. |
-| `make test-sanitize` | 22,620 checks; zero failures; no sanitizer diagnostics. |
-| `make test-parser` | 1,027,786 checks; zero failures. |
-| `make test-parser-sanitize` | 1,027,786 checks; zero failures; no sanitizer diagnostics. |
+| `status_code` | Intended status; unknown entries in the builder's table become 500. |
+| `headers` | Ordinary fields in a string map. |
+| `set_cookies` | Vector permitting multiple separate Set-Cookie fields. |
+| `body` | Inline bytes before serialization. |
+| `body_fd` | `-1` for inline mode; otherwise an open file owned by the response/send lifecycle. |
+| `body_size` | Inline byte count or advertised file size. |
+| `responc` | Serialized status/headers, plus inline body if present; spelling matches the source. |
 
-The test expectations are unchanged. All 237 previously failing assertions now
-pass with the updated response implementation.
+`build(HttpResponse&)` now returns **void**. It mutates `response.responc`:
 
-Basic supported statuses, canonical 204 handling, consistent inline/file inputs,
-2 MiB binary content, 20,000 generated responses, and boundaries across 1,000
-concatenated responses pass. These are in-memory checks, not live network tests.
+1. Clear previous serialized output; normalize unknown statuses to 500; append
+   `HTTP/1.1 <code> <phrase>\r\n`. Numeric formatting uses the classic locale.
+2. Remove every case variant of Transfer-Encoding.
+3. For 204, clear the body, close any body descriptor, set fd to -1 and size to
+   zero, and remove Content-Length.
+4. Otherwise, calculate inline size from `body.size()` or retain the file size.
+   Remove all Content-Length variants and insert one authoritative length.
+5. Serialize valid ordinary headers. Invalid names/values are skipped; controls
+   other than HTAB, and DEL, are invalid in values.
+6. Serialize each valid `set_cookies` value on its own Set-Cookie line.
+7. Append the final CRLF. In inline mode, append `body` and release its storage.
 
-| Previous failure group | Checks now passing | Current behavior |
-| --- | ---: | --- |
-| Inline size mismatch | 5 | Derive inline length from `body.size()`. |
-| Content-Length casing and duplicates | 7 | Erase all variants before inserting one length or handling 204. |
-| Transfer-Encoding conflicts | 7 | Remove all variants for inline, file, and 204 responses. |
-| Header syntax and injection | 217 | Skip invalid fields during serialization. |
-| Numeric locale | 1 | Format with the classic C++ locale. |
+The current table includes 200/201/202/204, 301/302/303/307, common 4xx errors,
+and 500–505. The exact table is at the start of `response.cpp`. An accepted
+CGI status still must be in that table to survive serialization unchanged.
 
-The remaining integration boundaries are real file reads, partial socket writes,
-connection lifetime, descriptor ownership, and application-specific headers.
-The map still cannot represent repeated identical keys such as multiple
-Set-Cookie fields, and ordinary fields other than the two framing headers are
-not deduplicated case-insensitively. The byte-validation tests run with the
-default C character locale: `std::isalnum` and `std::tolower` remain dependent
-on that locale, independently of the stream's numeric locale.
+**Differences from the old docs:** there is no `set_cookie()` helper; callers
+populate `set_cookies`. The builder no longer inlines small files. A
+`read_body_fd()` helper remains in the source but `build()` does not call it.
+Building again is not a replay operation: the first inline build has consumed
+`body`. Keep the serialized `responc` and an offset for retries instead.
+`HttpResponse` itself has no initializing constructor; normal client/execution
+setup initializes its numeric fields before use.
+
+## Sending and ownership in the poll loop
+
+There is one `poll()` loop for listeners, clients, and CGI pipes. Socket/pipe
+I/O follows readiness events; regular disk files are read/written directly.
+Each client has these application states, separate from the parser states:
+
+| State | Meaning |
+| --- | --- |
+| READ | Accumulate/parse a request. |
+| WAIT | CGI running; its pipe descriptors are monitored while client events are disabled. |
+| WRITE | Send a prepared response, then reset for reuse. |
+| WRITE_THEN_CLOSE | Send an error response, then remove the connection. |
+
+On POLLOUT, send at most 64 KiB of `rsp.responc` starting at `tw_bytes` and advance
+by the actual successful count. For file mode, finish those header bytes first,
+then read up to 64 KiB bounded by `fd_bytes_left`. Keep unsent file bytes in
+`response_buffer`; only read another block once that buffer is empty.
+
+After file bytes have been sent, close `body_fd` and set it to -1. Completion
+requires the serialized output to be sent, no open body fd, and an empty file
+buffer. Ordinary WRITE then resets the parser and counters, releases serialized
+storage, and preserves pending request bytes. WRITE_THEN_CLOSE removes the client.
+The current normal WRITE path does not inspect `Connection: close`; reuse is
+controlled by client state and connection events.
+
+On connection removal, close the socket, response fd, and CGI pipes; kill an
+unreaped child and queue its PID for non-blocking reaping. Socket/pipe errors and
+timeouts also reach cleanup. A negative `send()` currently closes the client;
+do not claim a separate EAGAIN retry branch exists.
+
+## CGI: request body in, response bytes out
+
+1. `ft_init_cgi_var()` maps the final filesystem extension to an interpreter.
+   `ft_cgi_handle_path()` checks the absolute interpreter is regular and executable.
+2. Build environment strings and stable C-string pointer arrays ending in NULL.
+   `argv` is the interpreter followed by `./<script filename>`.
+3. Create stdin/stdout pipes and `fork()`. The child closes unused ends, uses
+   `dup2()`, changes to the script directory, then calls `execve()`.
+4. The parent closes its unused ends, saves the PID/descriptors in `CgiState`,
+   and puts the client in WAIT. `sk_add_pipes()` makes its pipe ends non-blocking
+   and close-on-exec and adds them to the existing poll set.
+5. Write decoded request-body bytes incrementally to CGI stdin. Close stdin
+   when finished so the program sees EOF. Read stdout into `raw_output` while
+   other clients continue being served.
+6. Check `waitpid(..., WNOHANG)` and stdout EOF. Only after both child reaping
+   and output EOF does `ft_cgi_finish()` interpret the collected CGI response.
+
+Key environment values: `REQUEST_METHOD`, raw `QUERY_STRING`, `SCRIPT_NAME`,
+`REQUEST_URI`, `PATH_INFO`, `SERVER_PROTOCOL`, listener `SERVER_PORT`, and
+`REMOTE_ADDR`. `SERVER_NAME` uses Host when nonempty, otherwise the config host.
+`CONTENT_LENGTH` is the decoded body size when a body/framing header is present;
+`CONTENT_TYPE` comes from the request header. Permitted other headers become
+`HTTP_*` names; framing, hop-by-hop, authorization, proxy-related, and
+Connection-nominated headers are filtered.
+
+| Guard | Current value / outcome |
+| --- | --- |
+| CGI duration | 120 seconds; timeout produces 504. |
+| Accumulated stdout | 128 MiB maximum; pipe/output failure produces 502. |
+| CGI header section | 16 KiB maximum checked at completion. |
+| Exit/output | Nonzero child status, empty output, or malformed response produces 502. |
+
+`ft_cgi_finish()` accepts CRLF-CRLF or LF-LF as the header/body separator. Status
+is optional (default 200); an explicit Status must be 200–599. Duplicate Status,
+Location, or Content-Type is rejected. Multiple Set-Cookie fields are preserved
+in the vector. CGI Transfer-Encoding is rejected; CGI Content-Length and
+hop-by-hop fields are discarded so the builder determines final framing.
+
+Without explicit Status, an HTTP(S) Location with an empty body becomes 302;
+a local redirect in that form is rejected. Nonempty bodies require Content-Type.
+204/205/304 are treated as bodyless by the CGI validator, but 205/304 are not in
+the serializer's status table and would become 500. This is a current boundary,
+not support for all HTTP statuses. CGI output is buffered in memory, not streamed
+directly to the client as it arrives.
+
+## Session bonus: current flow
+
+The special endpoint is `GET /session`, after location limit/method checks.
+It can match the normal `/` location; it does not need a dedicated config block.
+
+- `ft_check_existe()` splits the combined Cookie header on `;`, trims pairs, and
+  looks for the case-sensitive name **Session**. It is no longer `session_id`.
+- `findSession()` looks up the ID, expires it after 30 minutes of inactivity, or
+  refreshes its `last_activity` and returns it.
+- A missing/expired session creates a 32-character hexadecimal ID using
+  `std::rand()`, with collision checks in `ss_total`. It starts with zero visits.
+- Exact query `reset=1` deletes a found session and creates a replacement.
+- The endpoint increments visits and returns JSON with `session_id` and `visits`,
+  plus `Cache-Control: no-store`. New sessions add `Session=<id>; Path=/` to
+  `rsp.set_cookies`. This code does not add HttpOnly/Secure/SameSite attributes.
+- The event loop calls `cleanSession()` every 60 seconds. Sessions live only in
+  this process's map; there is no persistence across restarts.
+
+## Questions to rehearse
+
+- **Builder versus execution versus sender?** Execution decides the resource and
+  status; builder formats HTTP; the poll loop tracks transport progress and fds.
+- **Why two response body modes?** Generated content fits in a string; files can
+  be sent in bounded blocks without loading the entire file into that string.
+- **Why remove supplied framing fields?** Exactly one computed Content-Length
+  describes the bytes this serializer will send; it does not encode chunked output.
+- **Why a cookie vector?** A map cannot retain several values for one exact key,
+  and CGI can legitimately return several Set-Cookie lines.
+- **Why poll CGI stdin and stdout together?** The child can produce output while
+  still consuming input; the parent must make progress on both without blocking
+  every other client.
+- **Why wait for both exit and EOF?** Child termination alone does not mean all
+  buffered pipe output has been collected.
+- **Who owns the file descriptor?** A successful file handler transfers it into
+  `rsp.body_fd`; the send/cleanup lifecycle closes it. The 204 builder also closes
+  an attached descriptor when removing its body.
+
+## Quick walkthrough before the evaluation
+
+With the server already running using `default.conf`, these requests illustrate
+the paths above without changing uploaded files:
+
+```sh
+curl -i http://127.0.0.1:8080/
+curl -i http://127.0.0.1:8080/uploads
+curl -i http://127.0.0.1:8080/old-page
+curl -i http://127.0.0.1:8080/cgi-bin/hello.py
+curl -i --data-binary 'hello' http://127.0.0.1:9090/post_body
+curl -i -c /tmp/webserv-session.cookies http://127.0.0.1:8080/session
+curl -i -b /tmp/webserv-session.cookies http://127.0.0.1:8080/session
+```
+
+Explain which location wins, which handler runs, whether the body is inline or
+file-backed, and which event-loop state follows. These are suggested manual
+checks, not a claim that they were run during this documentation review. The
+old test targets and test-count reports have been removed from these notes
+because the current Makefile no longer provides those suites.

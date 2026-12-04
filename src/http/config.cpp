@@ -1,12 +1,6 @@
+#include "../../inc/main.hpp"
 #include "../../inc/http/config.hpp"
 #include "../../inc/http/configParser.hpp"
-
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <string>
-#include <set>
-#include <cctype>
 
 static bool	hasDot(const std::string& path){
 	size_t		start;
@@ -28,8 +22,7 @@ static bool	hasDot(const std::string& path){
 }
 
 
-LocationConfig::LocationConfig() : _autoindex(false), _uploadEnable(false), _returnCode(0), 
-		_clientMaxBodySize(0), _hasMaxBodySize(false){}
+LocationConfig::LocationConfig() : _autoindex(false), _uploadEnable(false), _returnCode(0),_clientMaxBodySize(0), _hasMaxBodySize(false){}
 LocationConfig::~LocationConfig(){}
 
 void	LocationConfig::validateMethods() const{
@@ -43,8 +36,6 @@ void	LocationConfig::validateMethods() const{
 			throw std::runtime_error("Duplicate HTTP method: " + _methods[i]);
 		seen.insert(_methods[i]);
 	}
-	// if (getPath() == "/" && _methods.size() != 1)
-	// 	throw std::runtime_error("Root location can only have GET as HTTP methods");
 }
 
 void	LocationConfig::validateReturn() const{
@@ -147,8 +138,6 @@ void	LocationConfig::validate() const{
 		throw std::runtime_error("Location requires root unless it redirects");
 }
 
-
-////////
 //////// Locationconfig   setters
 
 void LocationConfig::setPath(const std::string& path){
@@ -201,10 +190,7 @@ void	LocationConfig::addCgi(const std::string& extension, const std::string& int
 	_cgi[extension] = interpreter;
 }
 
-
-////////
 //////// Locationconfig   getters
-
 
 const std::string&	LocationConfig::getPath() const{
 	return _path;
@@ -255,9 +241,6 @@ const std::map<std::string, std::string>&	LocationConfig::getCGI() const{
 }
 
 ////////
-////////
-
-
 
 ServerConfig::ServerConfig() : _port(0), _ip(0), _clientMaxBodySize(0) {}
 ServerConfig::~ServerConfig(){}
@@ -284,7 +267,7 @@ void	ServerConfig::validateLocations() const{
 			throw std::runtime_error("Duplicate location: " + _locations[i].getPath());
 		seen.insert(_locations[i].getPath());
 	}
-
+	
 }
 
 void	ServerConfig::validate() const{
@@ -306,7 +289,6 @@ void	ServerConfig::applyLocationDefaults(){
 	
 }
 
-////////
 //////// Serverconfig   setters
 
 void	ServerConfig::setPort(int port){
@@ -321,10 +303,6 @@ void	ServerConfig::setHost(const std::string& host){
 	_host = host;
 }
 
-// void	ServerConfig::setServerName(const std::string& name){
-// 	_serverName = name;
-// }
-
 void	ServerConfig::setClientMaxBodySize(size_t size){
 	_clientMaxBodySize = size;
 }
@@ -338,11 +316,7 @@ void	ServerConfig::addErrorPage(int code, const std::string& path){
 	_errorPages[code] = path;
 }
 
-
-
-////////
 //////// Serverconfig   getters
-
 
 int	ServerConfig::getPort() const{
 	return _port;
@@ -356,10 +330,6 @@ const std::string&	ServerConfig::getHost() const{
 	return _host;
 }
 
-// const std::string&	ServerConfig::getServerName() const{
-// 	return _serverName;
-// }
-
 size_t	ServerConfig::getClientMaxBodySize() const{
 	return _clientMaxBodySize;
 }
@@ -372,10 +342,7 @@ const std::vector<LocationConfig>&	ServerConfig::getLocations() const{
 	return _locations;
 }
 
-
 ////////
-////////
-
 
 void ServerConfig::addLocation(const LocationConfig& location){
 	_locations.push_back(location);

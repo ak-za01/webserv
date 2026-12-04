@@ -1,5 +1,0 @@
----
-triple:          'arm64-apple-darwin'
-binary-path:     'tests/http_response_test_sanitize'
-relocations:     []
-...

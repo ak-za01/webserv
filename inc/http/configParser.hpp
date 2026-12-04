@@ -1,8 +1,6 @@
 #pragma once
 
-#include <string>
-#include <map>
-#include <vector>
+#include "../main.hpp"
 
 class Config;
 class ServerConfig;
@@ -62,6 +60,6 @@ class ConfigParser
 		~ConfigParser();
 
 		void	parse(Config& config);
-};
-
+	};
+	
 uint32_t	convert_ip(const std::string& ip);

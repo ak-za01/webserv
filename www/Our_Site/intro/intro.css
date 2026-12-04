@@ -1,0 +1,147 @@
+@font-face {
+  font-family: "Share Tech Mono";
+  src: url("../assets/share-tech-mono.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --paper: #141414;
+  --ink: #f7f7f7;
+  --accent-ink: #ed7d27;
+  background: var(--paper);
+  color: var(--ink);
+  font: 100%/1.5 system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body { margin: 0; }
+
+:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 4px;
+}
+
+.experience {
+  position: relative;
+  isolation: isolate;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 24rem;
+  overflow: hidden;
+  background: #000;
+}
+
+.room {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.experience.is-targeting { cursor: pointer; }
+.experience[data-state="console"] .room { pointer-events: none; }
+
+.screen-trigger {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #000;
+  pointer-events: none;
+}
+
+.display, .monitor-brand-surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+.display {
+  background: #000;
+  cursor: auto;
+}
+
+.monitor-brand { background: transparent; }
+
+.monitor-brand-art {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: inline-size;
+  background: #000;
+  color: #fff;
+  opacity: var(--brand-opacity, 1);
+}
+
+.monitor-wordmark {
+  display: grid;
+  justify-items: center;
+  gap: .5cqi;
+}
+
+.monitor-wordmark span {
+  font: 400 17cqi/1 "Share Tech Mono", monospace;
+  letter-spacing: .025em;
+}
+
+.monitor-wordmark img {
+  display: block;
+  width: 20cqi;
+  height: 5.5cqi;
+  object-fit: cover;
+}
+
+.monitor-brand[data-monitor="crt"] img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 60%;
+  height: 68%;
+  object-fit: contain;
+}
+
+.experience[data-state="console"] .display { pointer-events: auto; }
+
+.display iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  visibility: hidden;
+}
+
+.display iframe.is-loaded { visibility: visible; }
+
+.display::after {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 85% 90% at center, #00000008 46%, #0008 100%),
+    repeating-linear-gradient(to bottom, transparent 0 2px, #00000018 2px 3px);
+  box-shadow: inset 0 0 clamp(.65rem, 2vw, 1.4rem) #000b;
+  pointer-events: none;
+  content: "";
+}
+
+.experience:not([data-screen="crt"]) .display::after {
+  background: linear-gradient(135deg, #ece2d214, transparent 52%);
+  box-shadow: inset 0 0 .45rem #0007;
+}

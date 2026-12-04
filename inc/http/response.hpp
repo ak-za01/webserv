@@ -1,19 +1,19 @@
 #pragma once
 
-#include <string>
-#include <iostream>
-#include <map>
-#include <sstream>
-#include <unistd.h>
+#include "../main.hpp"
 
 struct HttpResponse
 {
 	int									status_code;
 	std::map<std::string, std::string>	headers;
+    std::vector<std::string> 			set_cookies;
+
 	std::string							body;
 
 	int									body_fd;
 	size_t								body_size;
+
+	std::string           				responc;
 };
 
 class	HttpResponseBuilder{
@@ -32,6 +32,5 @@ class	HttpResponseBuilder{
 		HttpResponseBuilder();
 		~HttpResponseBuilder();
 
-		void		set_cookie(HttpResponse& response, const std::string& name, const std::string& value) const;
-		std::string	build(HttpResponse&	response);
+	void	build(HttpResponse&	response);
 };

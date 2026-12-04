@@ -1,11 +1,6 @@
 #pragma once
 
-#include <string>
-#include <map>
-#include <cstddef>
-#include <cctype>
-#include <vector>
-#include <limits>
+#include "../main.hpp"
 
 struct HttpRequest
 {
@@ -16,18 +11,19 @@ struct HttpRequest
     std::string							queryString;
 	std::string							version;
 	std::map<std::string, std::string>	headers;
-	std::map<std::string, std::string>	cookies;
 	std::string							body;
 
 	std::string							host;
 	std::string							port;
-	int									localPort;
 
-	HttpRequest() : localPort(0) {}
+	std::string							localHost;
+	int									localPort;
 };
 
 class HttpParser
 {
+	friend class Execution;
+
 	public:
 		enum State
 		{
@@ -63,7 +59,6 @@ class HttpParser
 
 		bool	parse_request_line(std::string& buffer);
 		bool	parse_headers(std::string& buffer);
-		void	parse_cookies();
 		bool	parse_body(std::string& buffer);
 
 		bool		set_error(ErrorCode code);
@@ -101,8 +96,10 @@ class HttpParser
 		bool	valid_transfer_encoding(const std::string& value) const;
 
 	public:
-		HttpParser(size_t max_body_size);
+		HttpParser(size_t max_body_size = 0);
 		~HttpParser();
+
+		void setMaxBodySize(size_t max_body);
 
 		void	parse(std::string& buffer);
 		void	reset();
@@ -113,4 +110,6 @@ class HttpParser
 
 		State	get_state() const;
 		const HttpRequest&	get_request() const;
+		void transfer_request(HttpRequest& destination);
+
 };
